@@ -21,7 +21,7 @@ export function Round1IntroCard({
 }: Round1IntroCardProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.repeat || e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
       if (
@@ -171,7 +171,7 @@ export function Round1MCQCard({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
 

@@ -90,12 +90,18 @@ describe('Round1View & SprintScreen', () => {
     vi.unstubAllGlobals();
   });
 
-  it('Intro card displays term and meaning_vi, hides note_vi until Mẹo nhớ is tapped, and advances without calling submitAnswer', () => {
-    const onNext = vi.fn();
-    const submitAnswerSpy = vi.fn();
+  it('Intro card displays term and meaning_vi, hides note_vi until Mẹo nhớ is tapped, and advances inside SprintScreen without calling submitAnswer', () => {
+    const submitAnswerSpy = vi.fn().mockResolvedValue({
+      recorded: true,
+      added_to_mistake_queue: false,
+    });
 
     const { container } = render(
-      <Round1IntroCard word={sampleIntroWord} index={0} total={3} onNext={onNext} />
+      <SprintScreen
+        session={makeSession()}
+        onExit={vi.fn()}
+        submitAnswerFn={submitAnswerSpy}
+      />
     );
 
     expect(container.querySelector('input[type="text"]')).toBeNull();
@@ -124,7 +130,10 @@ describe('Round1View & SprintScreen', () => {
     const nextBtn = screen.getByRole('button', { name: /Tiếp/i });
     expect(nextBtn.className).toContain('min-h-[52px]');
     fireEvent.click(nextBtn);
-    expect(onNext).toHaveBeenCalledTimes(1);
+
+    // Advances to first Round 1 MCQ without submitting an answer for the ungraded Intro card
+    expect(screen.queryByText('push back on')).not.toBeInTheDocument();
+    expect(screen.getByText('align on')).toBeInTheDocument();
     expect(submitAnswerSpy).not.toHaveBeenCalled();
   });
 
@@ -318,6 +327,63 @@ describe('Round1View & SprintScreen', () => {
     expect(speakMock).toHaveBeenCalledTimes(1);
     expect(speakMock.mock.calls[0][0].text).toBe('push back on');
     expect(speakMock.mock.calls[0][0].rate).toBe(1);
+  });
+
+  it('ignores repeated keydown events (e.repeat === true) across Intro, MCQ, and SprintScreen shortcuts', () => {
+    const onIntroNext = vi.fn();
+    const onExit = vi.fn();
+    const onAnswer = vi.fn();
+    const onNext = vi.fn();
+    const speakMock = vi.fn();
+    class FakeUtterance {
+      text: string;
+      lang = '';
+      rate = 1;
+      voice: SpeechSynthesisVoice | null = null;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      writable: true,
+      value: { cancel: vi.fn(), speak: speakMock, getVoices: () => [] },
+    });
+
+    const { unmount } = render(
+      <Round1IntroCard word={sampleIntroWord} index={0} total={3} onNext={onIntroNext} />
+    );
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true });
+    expect(onIntroNext).not.toHaveBeenCalled();
+    unmount();
+
+    const { unmount: unmountMCQ } = render(
+      <Round1MCQCard
+        question={sampleMCQ}
+        onAnswer={onAnswer}
+        onMistake={vi.fn()}
+        onNext={onNext}
+      />
+    );
+    fireEvent.keyDown(window, { key: '1', repeat: true });
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: '1', repeat: false });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'Enter', repeat: true });
+    expect(onNext).not.toHaveBeenCalled();
+    unmountMCQ();
+
+    render(
+      <SprintScreen session={makeSession()} onExit={onExit} submitAnswerFn={vi.fn()} />
+    );
+    fireEvent.keyDown(document.body, { key: ' ', repeat: true });
+    fireEvent.keyDown(window, { key: 'Escape', repeat: true });
+    expect(speakMock).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
   });
 
   it('App starts sprint, hides NavChrome, refreshes stats on exit, and surfaces ApiError on start failure', async () => {

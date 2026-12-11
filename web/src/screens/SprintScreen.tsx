@@ -188,7 +188,7 @@ export function SprintScreen({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
       if (e.key === 'Escape') {
