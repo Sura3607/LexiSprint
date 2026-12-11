@@ -54,8 +54,8 @@ describe('HomeScreen & NavChrome', () => {
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText(/14/)).toBeInTheDocument();
 
-    for (const box of ['B0', 'B1', 'B2', 'B3', 'B4', 'B5']) {
-      expect(screen.getByText(box)).toBeInTheDocument();
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
     }
 
     const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
@@ -114,19 +114,23 @@ describe('HomeScreen & NavChrome', () => {
     expect(screen.getByText(/Đã hoàn thành hôm nay/i)).toBeInTheDocument();
   });
 
-  it('NavChrome hides completely when hidden={true} and renders 3 destinations when visible', () => {
+  it('NavChrome hides completely when hidden={true} and renders mobile, tablet, and desktop layouts', () => {
     const onSelect = vi.fn();
     const { container, rerender } = render(
-      <NavChrome activeTab="today" onSelect={onSelect} hidden={true} />
+      <NavChrome activeTab="today" onSelect={onSelect} hidden={true} deviceMode="desktop" />
     );
 
     expect(container.firstChild).toBeNull();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 
-    rerender(<NavChrome activeTab="today" onSelect={onSelect} hidden={false} />);
+    rerender(
+      <NavChrome activeTab="today" onSelect={onSelect} hidden={false} deviceMode="desktop" />
+    );
 
-    const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(nav).toBeInTheDocument();
+    const desktopNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(desktopNav).toBeInTheDocument();
+    expect(desktopNav.className).toContain('top-5');
+    expect(desktopNav.className).not.toContain('1200px');
 
     const todayBtn = screen.getByRole('button', { name: 'Hôm nay' });
     const wordsBtn = screen.getByRole('button', { name: 'Kho từ' });
@@ -147,8 +151,29 @@ describe('HomeScreen & NavChrome', () => {
     fireEvent.click(progressBtn);
     expect(onSelect).toHaveBeenCalledWith('progress');
 
-    expect(nav.className).toContain('desktop:top-5');
-    expect(nav.className).not.toContain('1200px');
+    rerender(
+      <NavChrome activeTab="words" onSelect={onSelect} hidden={false} deviceMode="tablet" />
+    );
+    const tabletNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(tabletNav.className).toContain('w-[68px]');
+    expect(tabletNav.className).toContain('rounded-[28px]');
+    expect(tabletNav.className).toContain('left-4');
+    expect(screen.getByText('Hôm nay').className).toContain('sr-only');
+    expect(screen.getByRole('button', { name: 'Kho từ' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+
+    rerender(
+      <NavChrome activeTab="progress" onSelect={onSelect} hidden={false} deviceMode="mobile" />
+    );
+    const mobileNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(mobileNav.className).toContain('bottom-[max(16px,env(safe-area-inset-bottom))]');
+    expect(screen.getByText('Tiến độ').className).not.toContain('sr-only');
+    expect(screen.getByRole('button', { name: 'Tiến độ' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
   });
 
   it('honors prefers-reduced-motion on progress ring, Leitner bars, and sync spinner', () => {
@@ -171,10 +196,116 @@ describe('HomeScreen & NavChrome', () => {
     const spinIcon = container.querySelector('svg.animate-spin');
     expect(spinIcon?.getAttribute('class')).toContain('motion-reduce:animate-none');
 
-    const barFills = container.querySelectorAll('div[style*="width"]');
+    const barFills = container.querySelectorAll('[data-testid^="mastery-bar-"]');
     expect(barFills.length).toBe(6);
     for (const bar of barFills) {
       expect(bar.className).toContain('motion-reduce:transition-none');
     }
+  });
+
+  it('renders desktop Bento Grid with 4-round stepper, estimated time, MasteryChart, and 4-week StreakHeatmap', () => {
+    const onStartSprint = vi.fn();
+    const onInspectStage = vi.fn();
+    const statsWithDates: StatsSummary = {
+      ...sampleStats,
+      completed_dates: ['2026-12-08', '2026-12-09', '2026-12-10'],
+    };
+
+    const { container } = render(
+      <HomeScreen
+        stats={statsWithDates}
+        loading={false}
+        onStartSprint={onStartSprint}
+        onTriggerSync={vi.fn()}
+        onInspectStage={onInspectStage}
+        deviceMode="desktop"
+      />
+    );
+
+    const desktopRoot = screen.getByTestId('home-desktop-layout');
+    expect(desktopRoot).toBeInTheDocument();
+    expect(desktopRoot.className).toContain('max-w-[1040px]');
+
+    for (const step of ['Nhận diện', 'Điền từ', 'Tình huống', 'Ghép câu']) {
+      expect(screen.getByText(step)).toBeInTheDocument();
+    }
+    expect(screen.getByText('~3–5 phút')).toBeInTheDocument();
+    expect(screen.getByText('4 tuần gần nhất')).toBeInTheDocument();
+
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+
+    const heatmapGrid = screen.getByRole('grid', {
+      name: /Lịch nhiệt chuỗi ngày học/i,
+    });
+    const dayButtons = heatmapGrid.querySelectorAll('button');
+    expect(dayButtons).toHaveLength(28);
+
+    // Non-compact MasteryChart on desktop uses h-[104px]
+    expect(container.querySelector('.h-\\[104px\\]')).toBeInTheDocument();
+
+    const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
+    expect(startBtn).toBeEnabled();
+    expect(startBtn.className).toContain('min-h-[52px]');
+    fireEvent.click(startBtn);
+    expect(onStartSprint).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders mobile compact vertical stack without heatmap', () => {
+    const { container } = render(
+      <HomeScreen
+        stats={sampleStats}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="mobile"
+      />
+    );
+
+    expect(screen.getByTestId('home-mobile-layout')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bắt đầu ngay/i })).toBeEnabled();
+    expect(screen.getByText('Chuỗi ngày học')).toBeInTheDocument();
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+    expect(container.querySelector('.h-\\[76px\\]')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+  });
+
+  it('renders tablet balanced layout with disabled CTA and clickable Sync when total_words < 4', () => {
+    const onStartSprint = vi.fn();
+    const onTriggerSync = vi.fn();
+
+    render(
+      <HomeScreen
+        stats={{
+          ...sampleStats,
+          due_counts: {
+            new: 2,
+            unmastered: 0,
+            retention_check: 0,
+            total_words: 2,
+          },
+        }}
+        loading={false}
+        onStartSprint={onStartSprint}
+        onTriggerSync={onTriggerSync}
+        deviceMode="tablet"
+      />
+    );
+
+    const tabletRoot = screen.getByTestId('home-tablet-layout');
+    expect(tabletRoot).toBeInTheDocument();
+    expect(tabletRoot.className).toContain('max-w-[920px]');
+
+    const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
+    expect(startBtn).toBeDisabled();
+
+    const syncBtn = screen.getByRole('button', { name: /Sync Google Sheet/i });
+    expect(syncBtn.className).toContain('min-h-[48px]');
+    fireEvent.click(syncBtn);
+    expect(onTriggerSync).toHaveBeenCalledTimes(1);
+    expect(onStartSprint).not.toHaveBeenCalled();
   });
 });

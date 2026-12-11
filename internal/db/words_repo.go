@@ -11,7 +11,7 @@ import (
 const wordWithSRSSelectColumns = `
 	w.id, w.source_key, w.term, w.phonetic, w.part_of_speech, w.cefr_level, w.category,
 	w.meaning_vi, w.example_en, w.example_vi, w.scenario_json, w.tiles_json, w.note_vi,
-	COALESCE(w.sheet_row_num, 0), w.created_at, w.updated_at,
+	COALESCE(w.sheet_row_num, 0), w.sheet_updated_at, w.created_at, w.updated_at,
 	s.word_id, s.box, s.next_review_at, COALESCE(s.last_reviewed_at, ''),
 	s.correct_count, s.mistake_count, s.updated_at`
 
@@ -24,7 +24,7 @@ func scanWordWithSRS(sc rowScanner) (WordWithSRS, error) {
 	err := sc.Scan(
 		&item.ID, &item.SourceKey, &item.Term, &item.Phonetic, &item.PartOfSpeech, &item.CEFRLevel, &item.Category,
 		&item.MeaningVI, &item.ExampleEN, &item.ExampleVI, &item.ScenarioJSON, &item.TilesJSON, &item.NoteVI,
-		&item.SheetRowNum, &item.CreatedAt, &item.UpdatedAt,
+		&item.SheetRowNum, &item.SheetUpdatedAt, &item.CreatedAt, &item.UpdatedAt,
 		&item.SRS.WordID, &item.SRS.Box, &item.SRS.NextReviewAt, &item.SRS.LastReviewedAt,
 		&item.SRS.CorrectCount, &item.SRS.MistakeCount, &item.SRS.UpdatedAt,
 	)
@@ -53,33 +53,83 @@ func wordMetadataEqual(a, b Word) bool {
 		a.ScenarioJSON == b.ScenarioJSON &&
 		a.TilesJSON == b.TilesJSON &&
 		a.NoteVI == b.NoteVI &&
-		a.SheetRowNum == b.SheetRowNum
+		a.SheetRowNum == b.SheetRowNum &&
+		a.SheetUpdatedAt == b.SheetUpdatedAt
 }
 
 // UpsertWord inserts a new word + initial SRS state (box=0, next_review_at=todayLocal)
 // or updates metadata of an existing word by source_key without mutating srs_state.
 func (s *Store) UpsertWord(ctx context.Context, w Word, todayLocal string) (wordID int64, outcome UpsertOutcome, err error) {
-	if strings.TrimSpace(w.SourceKey) == "" {
-		return 0, "", errors.New("db: upsert word: empty source_key")
-	}
-	w = normalizeWordDefaults(w)
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, "", fmt.Errorf("db: upsert word begin tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	id, outcome, err := upsertWordTx(ctx, tx, w, todayLocal)
+	if err != nil {
+		return 0, "", err
+	}
+	if outcome != UpsertUnchanged {
+		if err := tx.Commit(); err != nil {
+			return 0, "", fmt.Errorf("db: commit word upsert: %w", err)
+		}
+	}
+	return id, outcome, nil
+}
+
+// UpsertWordsBatch upserts all provided words inside a single SQLite transaction.
+// It returns counts of inserted, updated, and unchanged words.
+func (s *Store) UpsertWordsBatch(ctx context.Context, words []Word, todayLocal string) (inserted, updated, unchanged int, err error) {
+	if len(words) == 0 {
+		return 0, 0, 0, nil
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("db: upsert words batch begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, w := range words {
+		_, outcome, err := upsertWordTx(ctx, tx, w, todayLocal)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		switch outcome {
+		case UpsertInserted:
+			inserted++
+		case UpsertUpdated:
+			updated++
+		case UpsertUnchanged:
+			unchanged++
+		}
+	}
+
+	if inserted > 0 || updated > 0 {
+		if err := tx.Commit(); err != nil {
+			return 0, 0, 0, fmt.Errorf("db: commit words batch: %w", err)
+		}
+	}
+	return inserted, updated, unchanged, nil
+}
+
+func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (wordID int64, outcome UpsertOutcome, err error) {
+	if strings.TrimSpace(w.SourceKey) == "" {
+		return 0, "", errors.New("db: upsert word: empty source_key")
+	}
+	w = normalizeWordDefaults(w)
+
 	var existing Word
 	err = tx.QueryRowContext(ctx, `
 		SELECT id, term, phonetic, part_of_speech, cefr_level, category,
 		       meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi,
-		       COALESCE(sheet_row_num, 0)
+		       COALESCE(sheet_row_num, 0), sheet_updated_at
 		FROM words
 		WHERE source_key = ?`, w.SourceKey).Scan(
 		&existing.ID, &existing.Term, &existing.Phonetic, &existing.PartOfSpeech, &existing.CEFRLevel, &existing.Category,
 		&existing.MeaningVI, &existing.ExampleEN, &existing.ExampleVI, &existing.ScenarioJSON, &existing.TilesJSON, &existing.NoteVI,
-		&existing.SheetRowNum,
+		&existing.SheetRowNum, &existing.SheetUpdatedAt,
 	)
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -89,10 +139,10 @@ func (s *Store) UpsertWord(ctx context.Context, w Word, todayLocal string) (word
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO words (
 				source_key, term, phonetic, part_of_speech, cefr_level, category,
-				meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi, sheet_row_num
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
+				meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi, sheet_row_num, sheet_updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), ?)`,
 			w.SourceKey, w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
-			w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI, w.SheetRowNum,
+			w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI, w.SheetRowNum, w.SheetUpdatedAt,
 		)
 		if err != nil {
 			return 0, "", fmt.Errorf("db: insert word: %w", err)
@@ -107,13 +157,15 @@ func (s *Store) UpsertWord(ctx context.Context, w Word, todayLocal string) (word
 		); err != nil {
 			return 0, "", fmt.Errorf("db: insert initial srs_state: %w", err)
 		}
-		if err := tx.Commit(); err != nil {
-			return 0, "", fmt.Errorf("db: commit word insert: %w", err)
-		}
 		return id, UpsertInserted, nil
 	}
 	if err != nil {
 		return 0, "", fmt.Errorf("db: query existing word: %w", err)
+	}
+
+	// Preserve existing sheet_row_num when an incremental query does not supply absolute row numbers.
+	if w.SheetRowNum == 0 {
+		w.SheetRowNum = existing.SheetRowNum
 	}
 
 	if wordMetadataEqual(existing, w) {
@@ -124,16 +176,13 @@ func (s *Store) UpsertWord(ctx context.Context, w Word, todayLocal string) (word
 		UPDATE words
 		SET term = ?, phonetic = ?, part_of_speech = ?, cefr_level = ?, category = ?,
 		    meaning_vi = ?, example_en = ?, example_vi = ?, scenario_json = ?, tiles_json = ?, note_vi = ?,
-		    sheet_row_num = NULLIF(?, 0), updated_at = CURRENT_TIMESTAMP
+		    sheet_row_num = NULLIF(?, 0), sheet_updated_at = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?`,
 		w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
 		w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI,
-		w.SheetRowNum, existing.ID,
+		w.SheetRowNum, w.SheetUpdatedAt, existing.ID,
 	); err != nil {
 		return 0, "", fmt.Errorf("db: update word: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, "", fmt.Errorf("db: commit word update: %w", err)
 	}
 	return existing.ID, UpsertUpdated, nil
 }
@@ -296,6 +345,54 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 	summary.LastSync = lastSync
 
 	return summary, nil
+}
+
+// GetSyncState returns the persisted singleton sync checkpoint, or a zero SyncState if none exists yet.
+func (s *Store) GetSyncState(ctx context.Context) (SyncState, error) {
+	var st SyncState
+	err := s.db.QueryRowContext(ctx, `
+		SELECT last_csv_hash, last_query_key, last_sheet_updated_at, last_synced_row_count, last_full_sync_at
+		FROM sync_state
+		WHERE id = 1`,
+	).Scan(
+		&st.LastCSVHash,
+		&st.LastQueryKey,
+		&st.LastSheetUpdatedAt,
+		&st.LastSyncedRowCount,
+		&st.LastFullSyncAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SyncState{}, nil
+	}
+	if err != nil {
+		return SyncState{}, fmt.Errorf("db: get sync state: %w", err)
+	}
+	return st, nil
+}
+
+// SaveSyncState persists the singleton sync checkpoint row (id = 1).
+func (s *Store) SaveSyncState(ctx context.Context, st SyncState) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO sync_state (
+			id, last_csv_hash, last_query_key, last_sheet_updated_at, last_synced_row_count, last_full_sync_at, updated_at
+		) VALUES (1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(id) DO UPDATE SET
+			last_csv_hash = excluded.last_csv_hash,
+			last_query_key = excluded.last_query_key,
+			last_sheet_updated_at = excluded.last_sheet_updated_at,
+			last_synced_row_count = excluded.last_synced_row_count,
+			last_full_sync_at = excluded.last_full_sync_at,
+			updated_at = CURRENT_TIMESTAMP`,
+		st.LastCSVHash,
+		st.LastQueryKey,
+		st.LastSheetUpdatedAt,
+		st.LastSyncedRowCount,
+		st.LastFullSyncAt,
+	)
+	if err != nil {
+		return fmt.Errorf("db: save sync state: %w", err)
+	}
+	return nil
 }
 
 func escapeLikePattern(s string) string {

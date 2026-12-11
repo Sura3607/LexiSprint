@@ -5,7 +5,10 @@
 package sync
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,13 +24,22 @@ import (
 )
 
 const (
-	defaultCSVTimeout = 30 * time.Second
-	defaultTimezone   = "Asia/Ho_Chi_Minh"
+	defaultCSVTimeout       = 30 * time.Second
+	defaultTimezone         = "Asia/Ho_Chi_Minh"
+	defaultFullSyncInterval = 7 * 24 * time.Hour
 )
 
 // RowSource fetches raw CSV vocabulary data from an external source.
 type RowSource interface {
 	FetchCSV(ctx context.Context) (io.ReadCloser, error)
+}
+
+// QueryRowSource is an optional extension of RowSource for sources (such as
+// Google Visualization /gviz/tq endpoints) that support server-side `tq` filtering.
+type QueryRowSource interface {
+	RowSource
+	SupportsQuery() bool
+	FetchCSVWithQuery(ctx context.Context, tq string) (io.ReadCloser, error)
 }
 
 // CSVSource fetches vocabulary CSV data over HTTP(S).
@@ -36,10 +48,43 @@ type CSVSource struct {
 	Client *http.Client
 }
 
+// SupportsQuery reports whether s.URL is a Google Visualization /gviz/tq endpoint
+// without an explicit caller-provided `tq` query parameter.
+func (s *CSVSource) SupportsQuery() bool {
+	if s == nil || strings.TrimSpace(s.URL) == "" {
+		return false
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(u.Path, "/gviz/tq") && u.Query().Get("tq") == ""
+}
+
 // FetchCSV downloads the CSV stream from s.URL, checking for a 2xx HTTP status.
 // Any URL query parameters or userinfo are stripped from error messages so tokens are never logged.
 func (s *CSVSource) FetchCSV(ctx context.Context) (io.ReadCloser, error) {
-	if s == nil || strings.TrimSpace(s.URL) == "" {
+	return s.fetchURL(ctx, s.URL)
+}
+
+// FetchCSVWithQuery downloads the CSV stream from s.URL with an optional `tq`
+// query parameter appended when s.SupportsQuery() is true.
+func (s *CSVSource) FetchCSVWithQuery(ctx context.Context, tq string) (io.ReadCloser, error) {
+	if strings.TrimSpace(tq) == "" || !s.SupportsQuery() {
+		return s.FetchCSV(ctx)
+	}
+	u, err := url.Parse(s.URL)
+	if err != nil {
+		return nil, fmt.Errorf("fetch csv: invalid request URL %s", sanitizeURL(s.URL))
+	}
+	q := u.Query()
+	q.Set("tq", tq)
+	u.RawQuery = q.Encode()
+	return s.fetchURL(ctx, u.String())
+}
+
+func (s *CSVSource) fetchURL(ctx context.Context, targetURL string) (io.ReadCloser, error) {
+	if s == nil || strings.TrimSpace(targetURL) == "" {
 		return nil, errors.New("fetch csv: empty URL")
 	}
 
@@ -48,9 +93,9 @@ func (s *CSVSource) FetchCSV(ctx context.Context) (io.ReadCloser, error) {
 		client = &http.Client{Timeout: defaultCSVTimeout}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.URL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("fetch csv: invalid request URL %s", sanitizeURL(s.URL))
+		return nil, fmt.Errorf("fetch csv: invalid request URL %s", sanitizeURL(targetURL))
 	}
 
 	resp, err := client.Do(req)
@@ -86,6 +131,8 @@ func sanitizeURL(raw string) string {
 // SyncResult summarizes the outcome of a single 1-way sync execution.
 type SyncResult struct {
 	Status       string `json:"status"`
+	Mode         string `json:"mode,omitempty"`
+	Unchanged    bool   `json:"unchanged,omitempty"`
 	RowsRead     int    `json:"rows_read"`
 	RowsInserted int    `json:"rows_inserted"`
 	RowsUpdated  int    `json:"rows_updated"`
@@ -95,12 +142,13 @@ type SyncResult struct {
 
 // Worker coordinates 1-way Google Sheets CSV ingestion and periodic scheduling.
 type Worker struct {
-	store  *db.Store
-	source RowSource
-	loc    *time.Location
-	now    func() time.Time
-	logger *slog.Logger
-	mu     sync.Mutex
+	store            *db.Store
+	source           RowSource
+	loc              *time.Location
+	now              func() time.Time
+	logger           *slog.Logger
+	fullSyncInterval time.Duration
+	mu               sync.Mutex
 }
 
 // NewWorker constructs a sync Worker using tz for local date calculations.
@@ -112,11 +160,12 @@ func NewWorker(store *db.Store, source RowSource, tz string, now func() time.Tim
 		logger = slog.Default()
 	}
 	return &Worker{
-		store:  store,
-		source: source,
-		loc:    loadLocation(tz, logger),
-		now:    now,
-		logger: logger,
+		store:            store,
+		source:           source,
+		loc:              loadLocation(tz, logger),
+		now:              now,
+		logger:           logger,
+		fullSyncInterval: defaultFullSyncInterval,
 	}
 }
 
@@ -143,8 +192,9 @@ func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	startedAt := w.now().UTC().Format(time.RFC3339)
-	todayLocal := w.now().In(w.loc).Format("2006-01-02")
+	nowTime := w.now()
+	startedAt := nowTime.UTC().Format(time.RFC3339)
+	todayLocal := nowTime.In(w.loc).Format("2006-01-02")
 
 	var res SyncResult
 	if w.store == nil {
@@ -154,35 +204,112 @@ func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
 		return w.finalizeRun(ctx, res, startedAt, errors.New("sync worker: nil row source"))
 	}
 
-	rc, err := w.source.FetchCSV(ctx)
+	state, err := w.store.GetSyncState(ctx)
 	if err != nil {
 		return w.finalizeRun(ctx, res, startedAt, err)
 	}
-	words, skipped, parseErr := ParseCSV(rc)
+
+	tq, queryKey, mode := w.planQuery(state, nowTime.UTC())
+	res.Mode = mode
+
+	var rc io.ReadCloser
+	if qs, ok := w.source.(QueryRowSource); ok && tq != "" {
+		rc, err = qs.FetchCSVWithQuery(ctx, tq)
+	} else {
+		rc, err = w.source.FetchCSV(ctx)
+	}
+	if err != nil {
+		return w.finalizeRun(ctx, res, startedAt, err)
+	}
+	rawCSV, readErr := io.ReadAll(rc)
 	_ = rc.Close()
+	if readErr != nil {
+		return w.finalizeRun(ctx, res, startedAt, fmt.Errorf("read csv body: %w", readErr))
+	}
+
+	hashSum := sha256.Sum256(rawCSV)
+	csvHash := hex.EncodeToString(hashSum[:])
+	if csvHash == state.LastCSVHash && queryKey == state.LastQueryKey {
+		res.Unchanged = true
+		if mode == "full" {
+			state.LastFullSyncAt = nowTime.UTC().Format(time.RFC3339)
+			_ = w.store.SaveSyncState(ctx, state)
+		}
+		return w.finalizeRun(ctx, res, startedAt, nil)
+	}
+
+	words, skipped, parseErr := ParseCSV(bytes.NewReader(rawCSV))
 	if parseErr != nil {
 		res.RowsSkipped = skipped
 		return w.finalizeRun(ctx, res, startedAt, parseErr)
 	}
 
-	res.RowsRead = len(words) + skipped
-	res.RowsSkipped = skipped
-
-	for _, word := range words {
-		_, outcome, err := w.store.UpsertWord(ctx, word, todayLocal)
-		if err != nil {
-			return w.finalizeRun(ctx, res, startedAt, err)
-		}
-		switch outcome {
-		case db.UpsertInserted:
-			res.RowsInserted++
-		case db.UpsertUpdated:
-			res.RowsUpdated++
-		case db.UpsertUnchanged:
+	if mode != "full" {
+		for i := range words {
+			words[i].SheetRowNum = 0
 		}
 	}
 
+	res.RowsRead = len(words) + skipped
+	res.RowsSkipped = skipped
+
+	inserted, updated, _, err := w.store.UpsertWordsBatch(ctx, words, todayLocal)
+	if err != nil {
+		return w.finalizeRun(ctx, res, startedAt, err)
+	}
+	res.RowsInserted = inserted
+	res.RowsUpdated = updated
+
+	nextState := state
+	nextState.LastCSVHash = csvHash
+	nextState.LastQueryKey = queryKey
+	for _, word := range words {
+		if word.SheetUpdatedAt != "" && word.SheetUpdatedAt > nextState.LastSheetUpdatedAt {
+			nextState.LastSheetUpdatedAt = word.SheetUpdatedAt
+		}
+	}
+	switch mode {
+	case "full":
+		nextState.LastFullSyncAt = nowTime.UTC().Format(time.RFC3339)
+		nextState.LastSyncedRowCount = res.RowsRead
+	case "incremental_offset":
+		nextState.LastSyncedRowCount += res.RowsRead
+	}
+	if err := w.store.SaveSyncState(ctx, nextState); err != nil {
+		return w.finalizeRun(ctx, res, startedAt, err)
+	}
+
 	return w.finalizeRun(ctx, res, startedAt, nil)
+}
+
+func (w *Worker) planQuery(state db.SyncState, nowUTC time.Time) (tq, queryKey, mode string) {
+	qs, ok := w.source.(QueryRowSource)
+	if !ok || !qs.SupportsQuery() {
+		return "", "full", "full"
+	}
+
+	interval := w.fullSyncInterval
+	if interval <= 0 {
+		interval = defaultFullSyncInterval
+	}
+	if state.LastFullSyncAt == "" {
+		return "", "full", "full"
+	}
+	lastFull, err := time.Parse(time.RFC3339, state.LastFullSyncAt)
+	if err != nil || nowUTC.Sub(lastFull) >= interval {
+		return "", "full", "full"
+	}
+
+	if state.LastSheetUpdatedAt != "" {
+		escaped := strings.ReplaceAll(state.LastSheetUpdatedAt, "'", "\\'")
+		tq = fmt.Sprintf("select * where N >= '%s'", escaped)
+		return tq, "tq:" + tq, "incremental_updated_at"
+	}
+	if state.LastSyncedRowCount > 0 {
+		tq = fmt.Sprintf("select * offset %d", state.LastSyncedRowCount)
+		return tq, "tq:" + tq, "incremental_offset"
+	}
+	return "", "full", "full"
 }
 
 func (w *Worker) finalizeRun(ctx context.Context, res SyncResult, startedAt string, runErr error) (SyncResult, error) {

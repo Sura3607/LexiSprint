@@ -585,3 +585,107 @@ func TestAbandonActiveSessions(t *testing.T) {
 		t.Fatalf("sess_day2_a status = %v (err=%v), want %q", gotDay2, err, SessionInProgress)
 	}
 }
+
+func TestUpsertWordsBatch_SingleTxAndSyncState(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	initial := []Word{
+		{
+			SourceKey:      "push back on",
+			Term:           "push back on",
+			MeaningVI:      "thương lượng lại",
+			ExampleEN:      "We should push back on the scope.",
+			SheetRowNum:    2,
+			SheetUpdatedAt: "2026-12-11T08:40:00Z",
+		},
+		{
+			SourceKey:      "bottleneck",
+			Term:           "bottleneck",
+			MeaningVI:      "điểm nghẽn",
+			ExampleEN:      "DB is the bottleneck.",
+			SheetRowNum:    3,
+			SheetUpdatedAt: "2026-12-11T08:40:00Z",
+		},
+	}
+
+	ins, upd, unch, err := store.UpsertWordsBatch(ctx, initial, "2026-12-11")
+	if err != nil {
+		t.Fatalf("first UpsertWordsBatch failed: %v", err)
+	}
+	if ins != 2 || upd != 0 || unch != 0 {
+		t.Fatalf("first batch counts = (%d,%d,%d), want (2,0,0)", ins, upd, unch)
+	}
+
+	// Incremental-style batch (SheetRowNum == 0) with 1 unchanged, 1 updated, 1 inserted.
+	second := []Word{
+		{
+			SourceKey:      "push back on",
+			Term:           "push back on",
+			MeaningVI:      "thương lượng lại",
+			ExampleEN:      "We should push back on the scope.",
+			SheetRowNum:    0, // should preserve existing row num (2) and stay unchanged
+			SheetUpdatedAt: "2026-12-11T08:40:00Z",
+		},
+		{
+			SourceKey:      "bottleneck",
+			Term:           "bottleneck",
+			MeaningVI:      "điểm nghẽn hiệu năng",
+			ExampleEN:      "DB is the bottleneck.",
+			SheetRowNum:    0,
+			SheetUpdatedAt: "2026-12-11T09:00:00Z",
+		},
+		{
+			SourceKey:      "roll out",
+			Term:           "roll out",
+			MeaningVI:      "triển khai dần",
+			ExampleEN:      "We will roll out the feature.",
+			SheetRowNum:    0,
+			SheetUpdatedAt: "2026-12-11T09:00:00Z",
+		},
+	}
+
+	ins, upd, unch, err = store.UpsertWordsBatch(ctx, second, "2026-12-11")
+	if err != nil {
+		t.Fatalf("second UpsertWordsBatch failed: %v", err)
+	}
+	if ins != 1 || upd != 1 || unch != 1 {
+		t.Fatalf("second batch counts = (%d,%d,%d), want (1,1,1)", ins, upd, unch)
+	}
+
+	// Verify existing sheet_row_num was preserved on updated word.
+	words, total, err := store.ListWords(ctx, WordFilter{Query: "bottleneck"})
+	if err != nil || total != 1 {
+		t.Fatalf("ListWords bottleneck: total=%d err=%v", total, err)
+	}
+	if words[0].SheetRowNum != 3 || words[0].SheetUpdatedAt != "2026-12-11T09:00:00Z" {
+		t.Fatalf("unexpected bottleneck metadata: row=%d updated_at=%q", words[0].SheetRowNum, words[0].SheetUpdatedAt)
+	}
+
+	// Verify SyncState round-trip.
+	emptyState, err := store.GetSyncState(ctx)
+	if err != nil {
+		t.Fatalf("GetSyncState empty failed: %v", err)
+	}
+	if emptyState != (SyncState{}) {
+		t.Fatalf("expected zero SyncState, got %+v", emptyState)
+	}
+
+	wantState := SyncState{
+		LastCSVHash:        "abc123",
+		LastQueryKey:       "full",
+		LastSheetUpdatedAt: "2026-12-11T09:00:00Z",
+		LastSyncedRowCount: 3,
+		LastFullSyncAt:     "2026-12-11T09:00:00Z",
+	}
+	if err := store.SaveSyncState(ctx, wantState); err != nil {
+		t.Fatalf("SaveSyncState failed: %v", err)
+	}
+	gotState, err := store.GetSyncState(ctx)
+	if err != nil {
+		t.Fatalf("GetSyncState after save failed: %v", err)
+	}
+	if gotState != wantState {
+		t.Fatalf("GetSyncState = %+v, want %+v", gotState, wantState)
+	}
+}

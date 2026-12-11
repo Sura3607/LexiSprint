@@ -21,6 +21,7 @@ export interface StatsSummary {
   current_streak: number;
   longest_streak: number;
   completed_today: boolean;
+  completed_dates?: string[];
   due_counts: DueCounts;
   box_distribution: BoxDistribution;
   last_sync: LastSyncInfo | null;

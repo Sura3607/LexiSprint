@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { cn } from '../lib/cn';
 
 export type GlassCardVariant = 'hero' | 'secondary' | 'option';
 
@@ -15,13 +16,13 @@ const VARIANT_RADIUS: Record<GlassCardVariant, string> = {
 
 export function GlassCard({
   variant = 'secondary',
-  className = '',
+  className,
   children,
   ...rest
 }: GlassCardProps) {
   return (
     <div
-      className={`mat-ios-glass ${VARIANT_RADIUS[variant]} ${className}`.trim()}
+      className={cn('mat-ios-glass', VARIANT_RADIUS[variant], className)}
       {...rest}
     >
       {children}
