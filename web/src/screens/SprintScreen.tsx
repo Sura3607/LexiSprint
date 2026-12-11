@@ -9,6 +9,7 @@ import {
   type IntroWord,
   type MCQQuestion,
   type PairMatchBoard,
+  type PairMatchItem,
   type QuestionType,
   type ScenarioQuestion,
   type SessionCompleteResponse,
@@ -17,6 +18,7 @@ import {
 } from '../lib/api';
 import { speak, stop } from '../lib/speech';
 import { Round1IntroCard, Round1MCQCard } from './Round1View';
+import { Round2FillBlankView, Round2PairMatchView } from './Round2View';
 
 export type SprintStep =
   | { kind: 'intro'; word: IntroWord; introIndex: number; introTotal: number }
@@ -72,8 +74,33 @@ export function buildInitialSteps(session: SessionStartResponse): SprintStep[] {
     }
   }
 
-  // Round 2 (fill_blank, pair_match), Round 3 (scenarios), and Round 4
-  // (word_tiles) steps will be appended here when their views land in Tasks 10-11.
+  const answeredFillBlank = new Set<number>();
+  const answeredPairMatch = new Set<number>();
+  for (const log of session.answered_logs) {
+    if (log.round === 2 && log.question_type === 'fill_blank') {
+      answeredFillBlank.add(log.word_id);
+    } else if (log.round === 2 && log.question_type === 'pair_match') {
+      answeredPairMatch.add(log.word_id);
+    }
+  }
+
+  for (const question of session.rounds.round2_fill_blank) {
+    if (!answeredFillBlank.has(question.word_id)) {
+      steps.push({ kind: 'round2_fill_blank', question });
+    }
+  }
+
+  for (const board of session.rounds.round2_pair_match) {
+    const allPairsAnswered = board.pairs.every((pair) =>
+      answeredPairMatch.has(pair.word_id)
+    );
+    if (!allPairsAnswered) {
+      steps.push({ kind: 'round2_pair_match', board });
+    }
+  }
+
+  // Round 3 (scenarios) and Round 4 (word_tiles) steps will be appended
+  // here when their views land in Task 11.
 
   return steps;
 }
@@ -156,6 +183,15 @@ export function SprintScreen({
   submitAnswerFn = submitAnswer,
 }: SprintScreenProps) {
   const steps = useMemo(() => buildInitialSteps(session), [session]);
+  const answeredPairMatchIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const log of session.answered_logs) {
+      if (log.round === 2 && log.question_type === 'pair_match') {
+        ids.add(log.word_id);
+      }
+    }
+    return ids;
+  }, [session.answered_logs]);
   const [stepIndex, setStepIndex] = useState(0);
   const [mistakeQueue, setMistakeQueue] = useState<MistakeItem[]>(() =>
     buildInitialMistakeQueue(session)
@@ -168,7 +204,9 @@ export function SprintScreen({
     stepIndex >= steps.length ||
     (currentStep !== undefined &&
       currentStep.kind !== 'intro' &&
-      currentStep.kind !== 'round1_mcq');
+      currentStep.kind !== 'round1_mcq' &&
+      currentStep.kind !== 'round2_fill_blank' &&
+      currentStep.kind !== 'round2_pair_match');
 
   useEffect(() => {
     if (isFinished) {
@@ -210,6 +248,7 @@ export function SprintScreen({
   }, [currentStep, onExit]);
 
   const handleNext = useCallback(() => {
+    stop();
     setStepIndex((prev) => prev + 1);
   }, []);
 
@@ -229,28 +268,52 @@ export function SprintScreen({
     [session.session_id, submitAnswerFn]
   );
 
-  const handleRound1Mistake = useCallback((question: MCQQuestion) => {
+  const enqueueMistake = useCallback((nextItem: MistakeItem) => {
     setMistakeQueue((prev) => {
       const exists = prev.some(
         (item) =>
-          item.word_id === question.word_id &&
-          item.round === 1 &&
-          item.question_type === 'mcq_vi'
+          item.word_id === nextItem.word_id &&
+          item.round === nextItem.round &&
+          item.question_type === nextItem.question_type
       );
-      if (exists) {
-        return prev;
-      }
-      return [
-        ...prev,
-        {
-          word_id: question.word_id,
-          round: 1,
-          question_type: 'mcq_vi',
-          mcq: question,
-        },
-      ];
+      return exists ? prev : [...prev, nextItem];
     });
   }, []);
+
+  const handleRound1Mistake = useCallback(
+    (question: MCQQuestion) => {
+      enqueueMistake({
+        word_id: question.word_id,
+        round: 1,
+        question_type: 'mcq_vi',
+        mcq: question,
+      });
+    },
+    [enqueueMistake]
+  );
+
+  const handleRound2FillBlankMistake = useCallback(
+    (question: FillBlankQuestion) => {
+      enqueueMistake({
+        word_id: question.word_id,
+        round: 2,
+        question_type: 'fill_blank',
+        fillBlank: question,
+      });
+    },
+    [enqueueMistake]
+  );
+
+  const handleRound2PairMatchMistake = useCallback(
+    (item: PairMatchItem) => {
+      enqueueMistake({
+        word_id: item.word_id,
+        round: 2,
+        question_type: 'pair_match',
+      });
+    },
+    [enqueueMistake]
+  );
 
   const totalSteps = steps.length;
   const displayedStep =
@@ -332,6 +395,25 @@ export function SprintScreen({
             onMistake={handleRound1Mistake}
             onNext={handleNext}
           />
+        ) : currentStep.kind === 'round2_fill_blank' ? (
+          <Round2FillBlankView
+            key={`r2-fill-${currentStep.question.word_id}`}
+            question={currentStep.question}
+            onAnswer={handleAnswer}
+            onMistake={handleRound2FillBlankMistake}
+            onNext={handleNext}
+          />
+        ) : currentStep.kind === 'round2_pair_match' ? (
+          <Round2PairMatchView
+            key={`r2-pair-${currentStep.board.board_index}`}
+            board={currentStep.board}
+            initialClearedIds={currentStep.board.pairs
+              .filter((p) => answeredPairMatchIds.has(p.word_id))
+              .map((p) => p.word_id)}
+            onAnswer={handleAnswer}
+            onMistake={handleRound2PairMatchMistake}
+            onNext={handleNext}
+          />
         ) : null
       ) : (
         <GlassCard
@@ -343,7 +425,7 @@ export function SprintScreen({
           </span>
           <div className="flex flex-col gap-2">
             <h2 className="text-2xl font-bold tracking-tight text-[#0F172A]">
-              Hoàn thành Vòng 1
+              Hoàn thành Vòng 2
             </h2>
             <p className="text-sm leading-relaxed text-[#475569] tabular-nums">
               {`Đã hoàn tất ${totalSteps} thẻ trong ${formatDuration(elapsedSeconds)}${
