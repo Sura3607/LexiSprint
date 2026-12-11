@@ -1,0 +1,794 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lexisprint/lexisprint/internal/db"
+	sheetsync "github.com/lexisprint/lexisprint/internal/sync"
+	"github.com/lexisprint/lexisprint/web"
+)
+
+type stubSyncTrigger struct {
+	res sheetsync.SyncResult
+	err error
+}
+
+func (s *stubSyncTrigger) RunOnce(ctx context.Context) (sheetsync.SyncResult, error) {
+	return s.res, s.err
+}
+
+func openTestStore(t *testing.T) *db.Store {
+	t.Helper()
+	store, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("db.Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		_ = store.Close()
+	})
+	return store
+}
+
+func seedTestWords(t *testing.T, store *db.Store, todayLocal string, count int) []int64 {
+	t.Helper()
+	ctx := context.Background()
+	ids := make([]int64, 0, count)
+
+	samples := []db.Word{
+		{
+			SourceKey:    "k1",
+			Term:         "push back on",
+			Phonetic:     "/pʊʃ bæk ɒn/",
+			PartOfSpeech: "phrasal verb",
+			CEFRLevel:    "B2",
+			Category:     "workplace",
+			MeaningVI:    "thương lượng giảm bớt",
+			ExampleEN:    "We should push back on the scope before committing.",
+			ExampleVI:    "Chúng ta nên thương lượng lại phạm vi trước khi chốt.",
+			NoteVI:       "Dùng lịch sự hơn reject.",
+		},
+		{
+			SourceKey:    "k2",
+			Term:         "align on",
+			Phonetic:     "/əˈlaɪn ɒn/",
+			PartOfSpeech: "phrasal verb",
+			CEFRLevel:    "B2",
+			Category:     "workplace",
+			MeaningVI:    "thống nhất về",
+			ExampleEN:    "Let's align on the release criteria today.",
+			ExampleVI:    "Hãy thống nhất về tiêu chí phát hành hôm nay.",
+		},
+		{
+			SourceKey:    "k3",
+			Term:         "trade-off",
+			Phonetic:     "/ˈtreɪd.ɒf/",
+			PartOfSpeech: "noun",
+			CEFRLevel:    "B2",
+			Category:     "engineering",
+			MeaningVI:    "sự đánh đổi",
+			ExampleEN:    "Every architecture decision involves a trade-off.",
+			ExampleVI:    "Mọi quyết định kiến trúc đều có sự đánh đổi.",
+		},
+		{
+			SourceKey:    "k4",
+			Term:         "bottleneck",
+			Phonetic:     "/ˈbɒt.əl.nek/",
+			PartOfSpeech: "noun",
+			CEFRLevel:    "B2",
+			Category:     "engineering",
+			MeaningVI:    "điểm nghẽn cổ chai",
+			ExampleEN:    "Database locks became our main bottleneck.",
+			ExampleVI:    "Khóa cơ sở dữ liệu trở thành điểm nghẽn chính.",
+		},
+		{
+			SourceKey:    "k5",
+			Term:         "follow up",
+			Phonetic:     "/ˈfɒl.əʊ ʌp/",
+			PartOfSpeech: "phrasal verb",
+			CEFRLevel:    "B1",
+			Category:     "workplace",
+			MeaningVI:    "theo dõi tiếp",
+			ExampleEN:    "I will follow up with the client tomorrow.",
+			ExampleVI:    "Tôi sẽ liên hệ lại với khách hàng vào ngày mai.",
+		},
+		{
+			SourceKey:    "k6",
+			Term:         "mitigate",
+			Phonetic:     "/ˈmɪt.ɪ.ɡeɪt/",
+			PartOfSpeech: "verb",
+			CEFRLevel:    "B2",
+			Category:     "engineering",
+			MeaningVI:    "giảm thiểu",
+			ExampleEN:    "Retries help mitigate transient network failures.",
+			ExampleVI:    "Thử lại giúp giảm thiểu lỗi mạng tạm thời.",
+		},
+		{
+			SourceKey:    "k7",
+			Term:         "scope creep",
+			Phonetic:     "/skəʊp kriːp/",
+			PartOfSpeech: "noun",
+			CEFRLevel:    "B2",
+			Category:     "workplace",
+			MeaningVI:    "phình phạm vi dự án",
+			ExampleEN:    "Clear milestones prevent scope creep.",
+			ExampleVI:    "Các mốc rõ ràng giúp ngăn chặn phình phạm vi.",
+		},
+		{
+			SourceKey:    "k8",
+			Term:         "rollback",
+			Phonetic:     "/ˈrəʊl.bæk/",
+			PartOfSpeech: "noun",
+			CEFRLevel:    "B2",
+			Category:     "engineering",
+			MeaningVI:    "khôi phục phiên bản trước",
+			ExampleEN:    "We triggered a rollback after seeing elevated errors.",
+			ExampleVI:    "Chúng tôi đã khôi phục phiên bản trước khi thấy lỗi tăng.",
+		},
+	}
+
+	for i := 0; i < count; i++ {
+		var w db.Word
+		if i < len(samples) {
+			w = samples[i]
+		} else {
+			w = db.Word{
+				SourceKey:    fmt.Sprintf("extra_%d", i+1),
+				Term:         fmt.Sprintf("term_%d", i+1),
+				PartOfSpeech: "noun",
+				CEFRLevel:    "B2",
+				Category:     "general",
+				MeaningVI:    fmt.Sprintf("nghĩa %d", i+1),
+				ExampleEN:    fmt.Sprintf("This is an example using term_%d in context.", i+1),
+				ExampleVI:    fmt.Sprintf("Đây là ví dụ cho term_%d.", i+1),
+			}
+		}
+		id, _, err := store.UpsertWord(ctx, w, todayLocal)
+		if err != nil {
+			t.Fatalf("UpsertWord(%d) error = %v", i, err)
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func fixedClock(year int, month time.Month, day, hour int) func() time.Time {
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	t := time.Date(year, month, day, hour, 0, 0, 0, loc)
+	return func() time.Time { return t }
+}
+
+func doJSONRequest(t *testing.T, router http.Handler, method, target string, body any, headers map[string]string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		switch v := body.(type) {
+		case string:
+			buf.WriteString(v)
+		default:
+			if err := json.NewEncoder(&buf).Encode(body); err != nil {
+				t.Fatalf("encode request body: %v", err)
+			}
+		}
+	}
+	req := httptest.NewRequest(method, target, &buf)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
+func decodeErrorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("invalid error JSON (%s): %v", rec.Body.String(), err)
+	}
+	return env.Error.Code
+}
+
+func TestAuthMiddleware(t *testing.T) {
+	store := openTestStore(t)
+	distFS, err := web.DistFS()
+	if err != nil {
+		t.Fatalf("web.DistFS() error = %v", err)
+	}
+
+	router := NewRouter(Dependencies{
+		Timezone:  "Asia/Ho_Chi_Minh",
+		StaticFS:  distFS,
+		Store:     store,
+		AuthToken: "secret",
+		Now:       fixedClock(2026, 12, 10, 9),
+	})
+
+	t.Run("health is always public", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/health", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+	})
+
+	t.Run("SPA routes remain accessible without API token", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/words", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+	})
+
+	t.Run("missing auth returns 401 UNAUTHORIZED", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", rec.Code)
+		}
+		if code := decodeErrorCode(t, rec); code != "UNAUTHORIZED" {
+			t.Errorf("error.code = %q, want UNAUTHORIZED", code)
+		}
+	})
+
+	t.Run("wrong bearer returns 401", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, map[string]string{
+			"Authorization": "Bearer wrong-token",
+		})
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("bearer token succeeds", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, map[string]string{
+			"Authorization": "Bearer secret",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("cookie token succeeds", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil, &http.Cookie{
+			Name:  "lexisprint_token",
+			Value: "secret",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+	})
+}
+
+func TestSessionStart_InsufficientWords(t *testing.T) {
+	store := openTestStore(t)
+	seedTestWords(t, store, "2026-12-10", 2)
+
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      fixedClock(2026, 12, 10, 9),
+	})
+
+	rec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": true}, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422 (%s)", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrorCode(t, rec); code != "INSUFFICIENT_WORDS" {
+		t.Errorf("error.code = %q, want INSUFFICIENT_WORDS", code)
+	}
+
+	recBad := doJSONRequest(t, router, http.MethodPost, "/api/session/start", "{not-json", nil)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid json status = %d, want 400", recBad.Code)
+	}
+	if code := decodeErrorCode(t, recBad); code != "INVALID_REQUEST" {
+		t.Errorf("error.code = %q, want INVALID_REQUEST", code)
+	}
+}
+
+func TestFullSprintAPIFlowAndResumeAndDoubleComplete(t *testing.T) {
+	store := openTestStore(t)
+	wordIDs := seedTestWords(t, store, "2026-12-10", 8)
+
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      fixedClock(2026, 12, 10, 9),
+	})
+
+	// 1. Stats summary shows 8 total words.
+	statsRec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if statsRec.Code != http.StatusOK {
+		t.Fatalf("stats status = %d, want 200 (%s)", statsRec.Code, statsRec.Body.String())
+	}
+	var statsBody struct {
+		LocalDate       string         `json:"local_date"`
+		CurrentStreak   int            `json:"current_streak"`
+		LongestStreak   int            `json:"longest_streak"`
+		CompletedToday  bool           `json:"completed_today"`
+		DueCounts       db.DueCounts   `json:"due_counts"`
+		BoxDistribution map[string]int `json:"box_distribution"`
+		LastSync        any            `json:"last_sync"`
+	}
+	if err := json.Unmarshal(statsRec.Body.Bytes(), &statsBody); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if statsBody.LocalDate != "2026-12-10" {
+		t.Errorf("local_date = %q, want 2026-12-10", statsBody.LocalDate)
+	}
+	if statsBody.DueCounts.TotalWords != 8 {
+		t.Errorf("due_counts.total_words = %d, want 8", statsBody.DueCounts.TotalWords)
+	}
+	if statsBody.LastSync != nil {
+		t.Errorf("last_sync = %v, want nil", statsBody.LastSync)
+	}
+	if statsBody.BoxDistribution["0"] != 8 {
+		t.Errorf("box_distribution[0] = %d, want 8", statsBody.BoxDistribution["0"])
+	}
+
+	// 2. Start session.
+	startRec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": true}, nil)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start status = %d, want 200 (%s)", startRec.Code, startRec.Body.String())
+	}
+	var startBody struct {
+		SessionID  string `json:"session_id"`
+		LocalDate  string `json:"local_date"`
+		Status     string `json:"status"`
+		IntroWords []any  `json:"intro_words"`
+		Rounds     struct {
+			Round1MCQ []struct {
+				WordID int64 `json:"word_id"`
+			} `json:"round1_mcq"`
+		} `json:"rounds"`
+		AnsweredLogs []struct {
+			WordID       int64  `json:"word_id"`
+			Round        int    `json:"round"`
+			QuestionType string `json:"question_type"`
+			IsCorrect    bool   `json:"is_correct"`
+		} `json:"answered_logs"`
+	}
+	if err := json.Unmarshal(startRec.Body.Bytes(), &startBody); err != nil {
+		t.Fatalf("unmarshal start: %v", err)
+	}
+	if !strings.HasPrefix(startBody.SessionID, "sess_") {
+		t.Errorf("session_id = %q, want sess_ prefix", startBody.SessionID)
+	}
+	if startBody.LocalDate != "2026-12-10" {
+		t.Errorf("local_date = %q, want 2026-12-10", startBody.LocalDate)
+	}
+	if startBody.Status != "in_progress" {
+		t.Errorf("status = %q, want in_progress", startBody.Status)
+	}
+	if len(startBody.IntroWords) == 0 || len(startBody.Rounds.Round1MCQ) != 8 {
+		t.Errorf("unexpected payload counts: intro=%d r1=%d", len(startBody.IntroWords), len(startBody.Rounds.Round1MCQ))
+	}
+	if startBody.AnsweredLogs == nil || len(startBody.AnsweredLogs) != 0 {
+		t.Errorf("answered_logs = %v, want empty non-nil slice", startBody.AnsweredLogs)
+	}
+
+	w1 := startBody.Rounds.Round1MCQ[0].WordID
+	w2 := wordIDs[1]
+	if w1 == w2 {
+		w2 = wordIDs[0]
+	}
+
+	// 3. Record answers (Round 1 correct, Round 2 wrong, invalid round=9).
+	ans1Rec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id":       w1,
+		"round":         1,
+		"question_type": "mcq_vi",
+		"is_correct":    true,
+		"response_ms":   1200,
+	}, nil)
+	if ans1Rec.Code != http.StatusOK {
+		t.Fatalf("answer 1 status = %d, want 200 (%s)", ans1Rec.Code, ans1Rec.Body.String())
+	}
+	var ans1Body map[string]bool
+	_ = json.Unmarshal(ans1Rec.Body.Bytes(), &ans1Body)
+	if !ans1Body["recorded"] || ans1Body["added_to_mistake_queue"] {
+		t.Errorf("answer 1 body = %v, want recorded=true added_to_mistake_queue=false", ans1Body)
+	}
+
+	ans2Rec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id":       w2,
+		"round":         2,
+		"question_type": "fill_blank",
+		"is_correct":    false,
+		"response_ms":   2100,
+	}, nil)
+	if ans2Rec.Code != http.StatusOK {
+		t.Fatalf("answer 2 status = %d, want 200 (%s)", ans2Rec.Code, ans2Rec.Body.String())
+	}
+	var ans2Body map[string]bool
+	_ = json.Unmarshal(ans2Rec.Body.Bytes(), &ans2Body)
+	if !ans2Body["recorded"] || !ans2Body["added_to_mistake_queue"] {
+		t.Errorf("answer 2 body = %v, want recorded=true added_to_mistake_queue=true", ans2Body)
+	}
+
+	badRoundRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id":       w1,
+		"round":         9,
+		"question_type": "mcq_vi",
+		"is_correct":    true,
+		"response_ms":   500,
+	}, nil)
+	if badRoundRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid round status = %d, want 400", badRoundRec.Code)
+	}
+	if code := decodeErrorCode(t, badRoundRec); code != "INVALID_REQUEST" {
+		t.Errorf("error.code = %q, want INVALID_REQUEST", code)
+	}
+
+	// 4. Resume session returns SAME session_id and 2 answered_logs.
+	resumeRec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": true}, nil)
+	if resumeRec.Code != http.StatusOK {
+		t.Fatalf("resume status = %d, want 200 (%s)", resumeRec.Code, resumeRec.Body.String())
+	}
+	var resumeBody struct {
+		SessionID    string `json:"session_id"`
+		AnsweredLogs []struct {
+			WordID       int64  `json:"word_id"`
+			Round        int    `json:"round"`
+			QuestionType string `json:"question_type"`
+			IsCorrect    bool   `json:"is_correct"`
+		} `json:"answered_logs"`
+	}
+	if err := json.Unmarshal(resumeRec.Body.Bytes(), &resumeBody); err != nil {
+		t.Fatalf("unmarshal resume: %v", err)
+	}
+	if resumeBody.SessionID != startBody.SessionID {
+		t.Errorf("resumed session_id = %q, want %q", resumeBody.SessionID, startBody.SessionID)
+	}
+	if len(resumeBody.AnsweredLogs) != 2 {
+		t.Fatalf("resumed answered_logs len = %d, want 2", len(resumeBody.AnsweredLogs))
+	}
+	if resumeBody.AnsweredLogs[0].WordID != w1 || !resumeBody.AnsweredLogs[0].IsCorrect ||
+		resumeBody.AnsweredLogs[1].WordID != w2 || resumeBody.AnsweredLogs[1].IsCorrect {
+		t.Errorf("unexpected answered_logs = %+v", resumeBody.AnsweredLogs)
+	}
+
+	// 5. Complete session.
+	completeRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/complete", map[string]any{
+		"duration_seconds": 180,
+	}, nil)
+	if completeRec.Code != http.StatusOK {
+		t.Fatalf("complete status = %d, want 200 (%s)", completeRec.Code, completeRec.Body.String())
+	}
+	var completeBody struct {
+		SessionID       string `json:"session_id"`
+		Score           int    `json:"score"`
+		AccuracyPercent int    `json:"accuracy_percent"`
+		CorrectCount    int    `json:"correct_count"`
+		MistakeCount    int    `json:"mistake_count"`
+		DurationSeconds int    `json:"duration_seconds"`
+		CurrentStreak   int    `json:"current_streak"`
+		LongestStreak   int    `json:"longest_streak"`
+		WordUpdates     []struct {
+			WordID int64 `json:"word_id"`
+			OldBox int   `json:"old_box"`
+			NewBox int   `json:"new_box"`
+		} `json:"word_updates"`
+	}
+	if err := json.Unmarshal(completeRec.Body.Bytes(), &completeBody); err != nil {
+		t.Fatalf("unmarshal complete: %v", err)
+	}
+	if completeBody.SessionID != startBody.SessionID {
+		t.Errorf("complete session_id = %q, want %q", completeBody.SessionID, startBody.SessionID)
+	}
+	if completeBody.CurrentStreak != 1 || completeBody.LongestStreak != 1 {
+		t.Errorf("streaks = (%d, %d), want (1, 1)", completeBody.CurrentStreak, completeBody.LongestStreak)
+	}
+	if completeBody.AccuracyPercent != 50 || completeBody.Score <= 0 {
+		t.Errorf("accuracy=%d score=%d, want acc=50 and score>0", completeBody.AccuracyPercent, completeBody.Score)
+	}
+	if len(completeBody.WordUpdates) != 2 {
+		t.Errorf("word_updates len = %d, want 2", len(completeBody.WordUpdates))
+	}
+
+	// 6. Double complete returns 409 SESSION_ALREADY_COMPLETED.
+	dupRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/complete", map[string]any{
+		"duration_seconds": 180,
+	}, nil)
+	if dupRec.Code != http.StatusConflict {
+		t.Fatalf("double complete status = %d, want 409 (%s)", dupRec.Code, dupRec.Body.String())
+	}
+	if code := decodeErrorCode(t, dupRec); code != "SESSION_ALREADY_COMPLETED" {
+		t.Errorf("error.code = %q, want SESSION_ALREADY_COMPLETED", code)
+	}
+
+	// Answering a completed session also returns 409 SESSION_ALREADY_COMPLETED.
+	ansAfterRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id":       w1,
+		"round":         1,
+		"question_type": "mcq_vi",
+		"is_correct":    true,
+		"response_ms":   500,
+	}, nil)
+	if ansAfterRec.Code != http.StatusConflict {
+		t.Fatalf("answer after complete status = %d, want 409", ansAfterRec.Code)
+	}
+	if code := decodeErrorCode(t, ansAfterRec); code != "SESSION_ALREADY_COMPLETED" {
+		t.Errorf("error.code = %q, want SESSION_ALREADY_COMPLETED", code)
+	}
+}
+
+func TestWordsAndSyncTriggerEndpoints(t *testing.T) {
+	store := openTestStore(t)
+	seedTestWords(t, store, "2026-12-10", 8)
+
+	t.Run("GET /api/words filters and validates params", func(t *testing.T) {
+		router := NewRouter(Dependencies{
+			Timezone: "Asia/Ho_Chi_Minh",
+			Store:    store,
+			Now:      fixedClock(2026, 12, 10, 9),
+		})
+
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/words?box=0&q=push", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Words []struct {
+				ID           int64  `json:"id"`
+				Term         string `json:"term"`
+				Box          int    `json:"box"`
+				NextReviewAt string `json:"next_review_at"`
+			} `json:"words"`
+			Total  int `json:"total"`
+			Limit  int `json:"limit"`
+			Offset int `json:"offset"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal words: %v", err)
+		}
+		if body.Total != 1 || len(body.Words) != 1 || body.Words[0].Term != "push back on" {
+			t.Fatalf("unexpected words response: %+v", body)
+		}
+		if body.Limit != 50 || body.Offset != 0 {
+			t.Errorf("limit/offset = (%d, %d), want (50, 0)", body.Limit, body.Offset)
+		}
+
+		badRec := doJSONRequest(t, router, http.MethodGet, "/api/words?box=9", nil, nil)
+		if badRec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid box status = %d, want 400", badRec.Code)
+		}
+	})
+
+	t.Run("POST /api/sync/trigger without syncer returns 503", func(t *testing.T) {
+		router := NewRouter(Dependencies{
+			Timezone: "Asia/Ho_Chi_Minh",
+			Store:    store,
+		})
+		rec := doJSONRequest(t, router, http.MethodPost, "/api/sync/trigger", nil, nil)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503", rec.Code)
+		}
+		if code := decodeErrorCode(t, rec); code != "SYNC_NOT_CONFIGURED" {
+			t.Errorf("error.code = %q, want SYNC_NOT_CONFIGURED", code)
+		}
+	})
+
+	t.Run("POST /api/sync/trigger with syncer returns counts or 502 on error", func(t *testing.T) {
+		syncer := &stubSyncTrigger{
+			res: sheetsync.SyncResult{
+				Status:       "success",
+				RowsRead:     15,
+				RowsInserted: 3,
+				RowsUpdated:  1,
+				RowsSkipped:  0,
+			},
+		}
+		router := NewRouter(Dependencies{
+			Timezone: "Asia/Ho_Chi_Minh",
+			Store:    store,
+			Syncer:   syncer,
+		})
+
+		rec := doJSONRequest(t, router, http.MethodPost, "/api/sync/trigger", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		var body sheetsync.SyncResult
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal sync result: %v", err)
+		}
+		if body.Status != "success" || body.RowsRead != 15 || body.RowsInserted != 3 || body.RowsUpdated != 1 {
+			t.Errorf("unexpected sync body: %+v", body)
+		}
+
+		syncer.err = errors.New("upstream unavailable")
+		failRec := doJSONRequest(t, router, http.MethodPost, "/api/sync/trigger", nil, nil)
+		if failRec.Code != http.StatusBadGateway {
+			t.Fatalf("failed sync status = %d, want 502", failRec.Code)
+		}
+		if code := decodeErrorCode(t, failRec); code != "SYNC_FAILED" {
+			t.Errorf("error.code = %q, want SYNC_FAILED", code)
+		}
+	})
+}
+
+func TestSPAFallback(t *testing.T) {
+	distFS, err := web.DistFS()
+	if err != nil {
+		t.Fatalf("web.DistFS() error = %v", err)
+	}
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		StaticFS: distFS,
+	})
+
+	t.Run("unknown non-API route serves index.html", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/words", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+			t.Errorf("Content-Type = %q, want text/html", ct)
+		}
+		if !strings.Contains(rec.Body.String(), "LexiSprint") && !strings.Contains(rec.Body.String(), "<html") {
+			t.Errorf("expected index.html content, got %q", rec.Body.String())
+		}
+	})
+
+	t.Run("unknown /api/* route returns 404 JSON error", func(t *testing.T) {
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/unknown", nil, nil)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", rec.Code)
+		}
+		if code := decodeErrorCode(t, rec); code != "NOT_FOUND" {
+			t.Errorf("error.code = %q, want NOT_FOUND", code)
+		}
+	})
+}
+
+func TestEdgeCases_ValidationTimezoneAndPagination(t *testing.T) {
+	store := openTestStore(t)
+	wordIDs := seedTestWords(t, store, "2026-12-10", 8)
+
+	if err := store.RecordSyncRun(context.Background(), db.SyncRun{
+		Status:       "success",
+		RowsRead:     8,
+		RowsInserted: 8,
+		RowsUpdated:  0,
+		RowsSkipped:  0,
+		FinishedAt:   "2026-12-10T06:00:00Z",
+	}); err != nil {
+		t.Fatalf("RecordSyncRun() error = %v", err)
+	}
+
+	// Invalid timezone falls back to Asia/Ho_Chi_Minh (+07:00).
+	router := NewRouter(Dependencies{
+		Timezone: "Invalid/Zone",
+		Store:    store,
+		Now:      func() time.Time { return time.Date(2026, 12, 10, 2, 0, 0, 0, time.UTC) },
+	})
+
+	healthRec := doJSONRequest(t, router, http.MethodGet, "/api/health", nil, nil)
+	if healthRec.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", healthRec.Code)
+	}
+	var healthBody map[string]string
+	_ = json.Unmarshal(healthRec.Body.Bytes(), &healthBody)
+	if !strings.HasSuffix(healthBody["time"], "+07:00") {
+		t.Errorf("fallback timezone time = %q, want +07:00 suffix", healthBody["time"])
+	}
+
+	// Stats summary includes last_sync object when sync_runs exists.
+	statsRec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if statsRec.Code != http.StatusOK {
+		t.Fatalf("stats status = %d, want 200", statsRec.Code)
+	}
+	var statsBody struct {
+		LastSync *struct {
+			Status       string `json:"status"`
+			FinishedAt   string `json:"finished_at"`
+			RowsInserted int    `json:"rows_inserted"`
+			RowsUpdated  int    `json:"rows_updated"`
+			RowsSkipped  int    `json:"rows_skipped"`
+			ErrorMessage string `json:"error_message"`
+		} `json:"last_sync"`
+	}
+	if err := json.Unmarshal(statsRec.Body.Bytes(), &statsBody); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if statsBody.LastSync == nil || statsBody.LastSync.Status != "success" || statsBody.LastSync.RowsInserted != 8 {
+		t.Fatalf("unexpected last_sync = %+v", statsBody.LastSync)
+	}
+
+	// Empty body defaults resume=true; resume=false starts a fresh session.
+	s1Rec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", nil, nil)
+	if s1Rec.Code != http.StatusOK {
+		t.Fatalf("empty body start status = %d, want 200 (%s)", s1Rec.Code, s1Rec.Body.String())
+	}
+	var s1 struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(s1Rec.Body.Bytes(), &s1)
+
+	s2Rec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": false}, nil)
+	if s2Rec.Code != http.StatusOK {
+		t.Fatalf("resume=false start status = %d, want 200", s2Rec.Code)
+	}
+	var s2 struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(s2Rec.Body.Bytes(), &s2)
+	if s2.SessionID == s1.SessionID {
+		t.Errorf("resume=false returned same session_id %q", s2.SessionID)
+	}
+
+	// Validation on answer & complete & missing session.
+	missingAns := doJSONRequest(t, router, http.MethodPost, "/api/session/sess_missing/answer", map[string]any{
+		"word_id": wordIDs[0], "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 100,
+	}, nil)
+	if missingAns.Code != http.StatusNotFound || decodeErrorCode(t, missingAns) != "SESSION_NOT_FOUND" {
+		t.Errorf("missing session answer = %d / %s, want 404 SESSION_NOT_FOUND", missingAns.Code, missingAns.Body.String())
+	}
+
+	badQType := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/answer", map[string]any{
+		"word_id": wordIDs[0], "round": 1, "question_type": "essay", "is_correct": true, "response_ms": 100,
+	}, nil)
+	if badQType.Code != http.StatusBadRequest || decodeErrorCode(t, badQType) != "INVALID_REQUEST" {
+		t.Errorf("bad question_type = %d, want 400 INVALID_REQUEST", badQType.Code)
+	}
+
+	badWord := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/answer", map[string]any{
+		"word_id": 999999, "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 100,
+	}, nil)
+	if badWord.Code != http.StatusBadRequest || decodeErrorCode(t, badWord) != "INVALID_REQUEST" {
+		t.Errorf("unknown word_id = %d, want 400 INVALID_REQUEST", badWord.Code)
+	}
+
+	negDur := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/complete", map[string]any{
+		"duration_seconds": -5,
+	}, nil)
+	if negDur.Code != http.StatusBadRequest || decodeErrorCode(t, negDur) != "INVALID_REQUEST" {
+		t.Errorf("negative duration = %d, want 400 INVALID_REQUEST", negDur.Code)
+	}
+
+	missingComp := doJSONRequest(t, router, http.MethodPost, "/api/session/sess_missing/complete", map[string]any{
+		"duration_seconds": 60,
+	}, nil)
+	if missingComp.Code != http.StatusNotFound || decodeErrorCode(t, missingComp) != "SESSION_NOT_FOUND" {
+		t.Errorf("missing complete = %d, want 404 SESSION_NOT_FOUND", missingComp.Code)
+	}
+
+	// Words limit cap and invalid offset.
+	capRec := doJSONRequest(t, router, http.MethodGet, "/api/words?limit=999&offset=1", nil, nil)
+	if capRec.Code != http.StatusOK {
+		t.Fatalf("words limit=999 status = %d, want 200", capRec.Code)
+	}
+	var wordsBody struct {
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+		Total  int `json:"total"`
+	}
+	_ = json.Unmarshal(capRec.Body.Bytes(), &wordsBody)
+	if wordsBody.Limit != 200 || wordsBody.Offset != 1 || wordsBody.Total != 8 {
+		t.Errorf("words pagination = %+v, want limit=200 offset=1 total=8", wordsBody)
+	}
+
+	badOffset := doJSONRequest(t, router, http.MethodGet, "/api/words?offset=-1", nil, nil)
+	if badOffset.Code != http.StatusBadRequest || decodeErrorCode(t, badOffset) != "INVALID_REQUEST" {
+		t.Errorf("negative offset = %d, want 400 INVALID_REQUEST", badOffset.Code)
+	}
+}

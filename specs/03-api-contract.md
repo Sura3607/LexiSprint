@@ -13,7 +13,8 @@ All API endpoints are served under `/api/*` by the Go backend. Responses use `ap
     }
   }
   ```
-- **Auth (Optional):** If `APP_AUTH_TOKEN` is set in the environment, API endpoints (except `GET /api/health`) require `Authorization: Bearer <token>` or an `HttpOnly` session cookie.
+- **Auth (Optional):** If `APP_AUTH_TOKEN` is set in the environment, API endpoints (except `GET /api/health`) require `Authorization: Bearer <token>` or the `lexisprint_token=<token>` cookie. Missing or invalid credentials return `401 Unauthorized` with code `UNAUTHORIZED`.
+- **Error Codes:** `UNAUTHORIZED` (`401`), `INVALID_REQUEST` (`400`), `NOT_FOUND` (`404`), `SESSION_NOT_FOUND` (`404`), `SESSION_ALREADY_COMPLETED` (`409`), `INSUFFICIENT_WORDS` (`422`), `SYNC_NOT_CONFIGURED` (`503`), `SYNC_FAILED` (`502`), `INTERNAL_ERROR` (`500`). Unknown `/api/*` paths return `404 NOT_FOUND`.
 
 ---
 
@@ -61,15 +62,19 @@ Dashboard overview shown on the Home screen.
   "last_sync": {
     "status": "success",
     "finished_at": "2026-12-10T06:00:00+07:00",
-    "rows_inserted": 5
+    "rows_inserted": 5,
+    "rows_updated": 1,
+    "rows_skipped": 0,
+    "error_message": ""
   }
 }
 ```
+(`last_sync` is `null` if no sync runs have occurred yet.)
 
 ---
 
 ### 3. `POST /api/session/start`
-Creates a new 4-round sprint session (or resumes an existing `in_progress` session for today if `resume=true`).
+Creates a new 4-round sprint session (or resumes an existing `in_progress` session for today if `resume=true`). An empty request body defaults to `{"resume": true}`.
 
 **Request:**
 ```json
@@ -103,9 +108,19 @@ Creates a new 4-round sprint session (or resumes an existing `in_progress` sessi
     "round2_pair_match": [],
     "round3_scenarios": [],
     "round4_word_tiles": []
-  }
+  },
+  "answered_logs": [
+    {
+      "word_id": 42,
+      "round": 1,
+      "question_type": "mcq_vi",
+      "is_correct": true
+    }
+  ]
 }
 ```
+- `answered_logs` is always an array (`[]` for newly created sessions, or chronological recorded answers when resuming an `in_progress` session).
+- **Errors:** `400 INVALID_REQUEST`, `422 INSUFFICIENT_WORDS` (fewer than 4 words synced).
 
 ---
 
@@ -122,6 +137,7 @@ Records a single graded answer (called immediately on tap/check so progress is s
   "response_ms": 1850
 }
 ```
+- `question_type` must be one of `mcq_vi`, `fill_blank`, `pair_match`, `scenario`, `word_tiles`; `round` must be `1..5`; `word_id > 0`; `response_ms >= 0`.
 
 **Response `200 OK`:**
 ```json
@@ -130,6 +146,7 @@ Records a single graded answer (called immediately on tap/check so progress is s
   "added_to_mistake_queue": false
 }
 ```
+- **Errors:** `400 INVALID_REQUEST`, `404 SESSION_NOT_FOUND`, `409 SESSION_ALREADY_COMPLETED`.
 
 ---
 
@@ -165,13 +182,43 @@ Finalizes the sprint, applies Leitner SRS Box transitions, updates `daily_stats`
   ]
 }
 ```
+- **Errors:** `400 INVALID_REQUEST`, `404 SESSION_NOT_FOUND`, `409 SESSION_ALREADY_COMPLETED`.
 
 ---
 
 ### 6. `GET /api/words`
-Optional lightweight word bank list for browsing / searching synced words and SRS boxes.
+Lightweight word bank list for browsing / searching synced words and SRS boxes.
 
-- Query params: `box` (optional), `category` (optional), `q` (optional search), `limit` (default 50), `offset` (default 0).
+- Query params: `box` (optional `0..5`), `category` (optional), `q` (optional search), `limit` (default `50`, capped at `200`), `offset` (default `0`).
+
+**Response `200 OK`:**
+```json
+{
+  "words": [
+    {
+      "id": 42,
+      "term": "push back on",
+      "phonetic": "/pʊʃ bæk ɒn/",
+      "part_of_speech": "phrasal verb",
+      "cefr_level": "B2",
+      "category": "workplace",
+      "meaning_vi": "thương lượng giảm bớt / phản hồi lại yêu cầu",
+      "example_en": "We should push back on the scope before committing.",
+      "example_vi": "Chúng ta nên thương lượng lại phạm vi trước khi chốt.",
+      "note_vi": "Dùng lịch sự hơn reject.",
+      "box": 1,
+      "next_review_at": "2026-12-11",
+      "last_reviewed_at": "2026-12-10 09:00:00",
+      "correct_count": 1,
+      "mistake_count": 0
+    }
+  ],
+  "total": 1,
+  "limit": 50,
+  "offset": 0
+}
+```
+- **Errors:** `400 INVALID_REQUEST`.
 
 ---
 
@@ -188,3 +235,4 @@ Manually triggers a 1-way sync from Google Sheets into SQLite.
   "rows_skipped": 0
 }
 ```
+- **Errors:** `503 SYNC_NOT_CONFIGURED`, `502 SYNC_FAILED`.
