@@ -430,7 +430,7 @@ test.describe('LexiSprint 3-Device Full Sprint E2E', () => {
     await expect(page.getByText('145')).toBeVisible();
     await expect(page.getByText('90%')).toBeVisible();
     await expect(page.getByText('8 ngày')).toBeVisible();
-    await expect(page.getByText('B0 → B1')).toBeVisible();
+    await expect(page.getByText('Mới → Chớm nhớ')).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
     await page.getByRole('button', { name: 'Về trang chủ' }).click();
@@ -445,16 +445,17 @@ test.describe('LexiSprint 3-Device Full Sprint E2E', () => {
     await expect(page.getByRole('heading', { name: 'bottleneck' })).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    const boxGroup = page.getByRole('group', { name: /Lọc theo hộp/i });
-    await boxGroup.getByRole('button', { name: 'B5' }).click();
+    const boxGroup = page.getByRole('group', { name: /Lọc theo bậc trí nhớ/i });
+    await boxGroup.getByRole('button', { name: /5 · Thành thạo/i }).click();
     await expect(page.getByRole('heading', { name: 'bottleneck' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'push back on' })).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
 
     await nav.getByRole('button', { name: 'Tiến độ' }).click();
     await expect(page.getByRole('heading', { name: /Tiến độ/i })).toBeVisible();
-    for (const box of ['B0', 'B1', 'B2', 'B3', 'B4', 'B5']) {
-      await expect(page.getByText(box, { exact: true })).toBeVisible();
+    const chartGroup = page.getByRole('group', { name: /Biểu đồ 6 bậc trí nhớ/i });
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      await expect(chartGroup.getByText(stage, { exact: true })).toBeVisible();
     }
     const syncBtn = page.getByRole('button', { name: /Sync Google Sheet/i });
     await expect(syncBtn).toBeVisible();
