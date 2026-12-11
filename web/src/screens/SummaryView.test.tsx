@@ -301,4 +301,94 @@ describe('SummaryView & SprintScreen Round 3–4, Mistake Review, and Completion
     await waitFor(() => expect(screen.getByText('145')).toBeInTheDocument());
     expect(completeSessionFn).toHaveBeenCalledTimes(2);
   });
+
+  it('waits for pending in-flight submitAnswer before calling completeSession', async () => {
+    const session = makeFullSession({
+      answered_logs: [
+        { word_id: 1, round: 1, question_type: 'mcq_vi', is_correct: true },
+        { word_id: 2, round: 1, question_type: 'mcq_vi', is_correct: true },
+        { word_id: 1, round: 3, question_type: 'scenario', is_correct: true },
+      ],
+    });
+
+    let resolveAnswer!: (val: { recorded: boolean; added_to_mistake_queue: boolean }) => void;
+    const deferredAnswer = new Promise<{
+      recorded: boolean;
+      added_to_mistake_queue: boolean;
+    }>((resolve) => {
+      resolveAnswer = resolve;
+    });
+
+    const submitAnswerFn = vi.fn().mockReturnValue(deferredAnswer);
+    const completeSessionFn = vi.fn().mockResolvedValue(sampleSummary);
+
+    render(
+      <SprintScreen
+        session={session}
+        onExit={vi.fn()}
+        submitAnswerFn={submitAnswerFn}
+        completeSessionFn={completeSessionFn}
+      />
+    );
+
+    const bank = screen.getByRole('group', { name: 'Ngân hàng từ' });
+    fireEvent.click(within(bank).getByRole('button', { name: 'We must' }));
+    fireEvent.click(within(bank).getByRole('button', { name: 'mitigate' }));
+    fireEvent.click(within(bank).getByRole('button', { name: 'risks.' }));
+    fireEvent.click(screen.getByRole('button', { name: /Kiểm tra câu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp/i }));
+
+    // Flush microtasks; completeSessionFn must still wait for deferred submitAnswerFn
+    await Promise.resolve();
+    expect(submitAnswerFn).toHaveBeenCalledTimes(1);
+    expect(completeSessionFn).not.toHaveBeenCalled();
+
+    resolveAnswer({ recorded: true, added_to_mistake_queue: false });
+
+    await waitFor(() => expect(screen.getByText('145')).toBeInTheDocument());
+    expect(completeSessionFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores rapid double-tap on Tiếp during Mistake Review so the next mistake item is not rotated', async () => {
+    const session = makeFullSession({
+      answered_logs: [
+        { word_id: 1, round: 1, question_type: 'mcq_vi', is_correct: false },
+        { word_id: 2, round: 1, question_type: 'mcq_vi', is_correct: false },
+        { word_id: 1, round: 3, question_type: 'scenario', is_correct: true },
+        { word_id: 2, round: 4, question_type: 'word_tiles', is_correct: true },
+      ],
+    });
+
+    const submitAnswerFn = vi.fn().mockResolvedValue({
+      recorded: true,
+      added_to_mistake_queue: false,
+    });
+    const completeSessionFn = vi.fn().mockResolvedValue(sampleSummary);
+
+    render(
+      <SprintScreen
+        session={session}
+        onExit={vi.fn()}
+        submitAnswerFn={submitAnswerFn}
+        completeSessionFn={completeSessionFn}
+      />
+    );
+
+    // First mistake item: align on -> answer correctly, then double-click Tiếp rapidly
+    expect(screen.getByText('align on')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /thống nhất về/i }));
+    const nextBtn = screen.getByRole('button', { name: /Tiếp/i });
+    fireEvent.click(nextBtn);
+    fireEvent.click(nextBtn);
+
+    // Second mistake item (mitigate) must appear right away (not skipped or rotated)
+    expect(screen.getByText('mitigate')).toBeInTheDocument();
+    expect(screen.getByText(/Còn 1 câu cần trả lời đúng/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /giảm thiểu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp/i }));
+
+    await waitFor(() => expect(screen.getByText('145')).toBeInTheDocument());
+    expect(completeSessionFn).toHaveBeenCalledTimes(1);
+  });
 });

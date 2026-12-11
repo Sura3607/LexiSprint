@@ -165,7 +165,7 @@ export function Round4View({
               type="button"
               disabled={isChecked}
               onClick={() => handleTrayTap(tile.tileId)}
-              className="spring-btn animate-pop-in motion-reduce:animate-none mat-ios-glass min-h-[48px] cursor-pointer rounded-[18px] border border-white/90 px-4 py-2 text-sm font-semibold text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-default sm:text-base"
+              className="spring-btn animate-pop-in motion-reduce:animate-none mat-ios-glass inline-flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center rounded-[18px] border border-white/90 px-4 py-2 text-sm font-semibold text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-default sm:text-base"
             >
               {tile.text}
             </button>
@@ -186,7 +186,7 @@ export function Round4View({
               type="button"
               disabled={isUsed || isChecked}
               onClick={() => handleBankTap(tile.tileId)}
-              className={`spring-btn min-h-[48px] cursor-pointer rounded-[18px] border px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-default sm:text-base ${
+              className={`spring-btn inline-flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center rounded-[18px] border px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-default sm:text-base ${
                 isUsed
                   ? 'border-white/50 bg-white/30 text-[#94A3B8] opacity-40'
                   : 'mat-ios-glass border-white/85 text-[#0F172A] hover:border-[#38BDF8]/80'

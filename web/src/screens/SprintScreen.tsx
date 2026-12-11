@@ -325,6 +325,7 @@ export function SprintScreen({
   elapsedSecondsRef.current = elapsedSeconds;
   const completingRef = useRef(false);
   const lastMistakeCorrectRef = useRef<boolean | null>(null);
+  const pendingAnswersRef = useRef<Set<Promise<unknown>>>(new Set());
 
   const currentStep = phase === 'rounds' ? steps[stepIndex] : undefined;
   const activeMistake = phase === 'mistake_review' ? mistakeQueue[0] : undefined;
@@ -358,6 +359,9 @@ export function SprintScreen({
     completingRef.current = true;
     setCompleteError(null);
     try {
+      if (pendingAnswersRef.current.size > 0) {
+        await Promise.allSettled(Array.from(pendingAnswersRef.current));
+      }
       const res = await completeSessionFn(
         session.session_id,
         elapsedSecondsRef.current
@@ -450,14 +454,18 @@ export function SprintScreen({
   const handleAnswer = useCallback(
     async (req: AnswerRequest) => {
       setSubmitError(null);
+      const promise = Promise.resolve(submitAnswerFn(session.session_id, req));
+      pendingAnswersRef.current.add(promise);
       try {
-        await submitAnswerFn(session.session_id, req);
+        await promise;
       } catch (err) {
         setSubmitError(
           err instanceof Error
             ? err.message
             : 'Không thể lưu câu trả lời lên máy chủ.'
         );
+      } finally {
+        pendingAnswersRef.current.delete(promise);
       }
     },
     [session.session_id, submitAnswerFn]
@@ -473,7 +481,7 @@ export function SprintScreen({
 
   const handleMistakeNext = useCallback(() => {
     stop();
-    if (phase !== 'mistake_review') {
+    if (phase !== 'mistake_review' || lastMistakeCorrectRef.current === null) {
       return;
     }
     const wasCorrect = lastMistakeCorrectRef.current === true;

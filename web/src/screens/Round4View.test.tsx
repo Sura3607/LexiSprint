@@ -44,10 +44,15 @@ describe('Round4View', () => {
     const tray = screen.getByRole('group', { name: 'Khay câu trả lời' });
 
     // Tap wrong tile first, then return it from tray back to bank
-    fireEvent.click(within(bank).getByRole('button', { name: 'scope first.' }));
+    const bankTile = within(bank).getByRole('button', { name: 'scope first.' });
+    expect(bankTile.className).toContain('min-h-[48px]');
+    expect(bankTile.className).toContain('min-w-[48px]');
+    fireEvent.click(bankTile);
     expect(checkBtn).toBeEnabled();
     expect(within(bank).getByRole('button', { name: 'scope first.' })).toBeDisabled();
     const trayTile = within(tray).getByRole('button', { name: 'scope first.' });
+    expect(trayTile.className).toContain('min-h-[48px]');
+    expect(trayTile.className).toContain('min-w-[48px]');
     expect(trayTile.className).toContain('animate-pop-in');
     expect(trayTile.className).toContain('motion-reduce:animate-none');
     fireEvent.click(trayTile);
