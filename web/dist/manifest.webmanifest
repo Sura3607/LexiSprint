@@ -1,0 +1,11 @@
+{
+  "name": "LexiSprint",
+  "short_name": "LexiSprint",
+  "description": "3-5 minute daily B1+ to B2 English micro-learning sprint",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "orientation": "any",
+  "icons": []
+}

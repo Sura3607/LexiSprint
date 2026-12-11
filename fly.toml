@@ -1,0 +1,35 @@
+# Fly.io configuration for LexiSprint (Priority 1 deploy target)
+app = "lexisprint"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  APP_ENV = "production"
+  APP_TIMEZONE = "Asia/Ho_Chi_Minh"
+  PORT = "8080"
+  SQLITE_PATH = "/data/lexisprint.db"
+
+[mounts]
+  source = "lexisprint_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

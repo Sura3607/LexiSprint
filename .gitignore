@@ -1,0 +1,35 @@
+# Go binaries & build artifacts
+/bin/
+/tmp/
+*.exe
+*.out
+*.test
+coverage.txt
+
+# Environment & secrets
+.env
+.env.local
+*.pem
+*service-account*.json
+credentials.json
+
+# SQLite database files
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Frontend & E2E tests
+web/node_modules/
+web/.vite/
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

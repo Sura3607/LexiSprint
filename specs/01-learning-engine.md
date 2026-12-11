@@ -1,0 +1,119 @@
+# 01 — Learning Engine & Algorithm Specification
+
+## 1. Leitner Spaced Repetition System (SRS)
+
+Every vocabulary item has an SRS state with a **Box level from 0 to 5**.
+
+### 1.1 Box Intervals
+
+| Box | Meaning | Next Review Interval |
+| --- | --- | --- |
+| **Box 0** | New / unseen word | `0 days` (eligible immediately) |
+| **Box 1** | Learning / recently missed | `1 day` |
+| **Box 2** | Short-term recall | `3 days` |
+| **Box 3** | Familiar | `7 days` |
+| **Box 4** | Strong recall | `14 days` |
+| **Box 5** | Mastered | `30 days` |
+
+### 1.2 State Transition Rules
+
+When a word is evaluated during a sprint (evaluated once per word per sprint based on its sprint outcome, or per-attempt as defined below):
+
+- **All graded attempts for the word in Rounds 1–4 are correct:**
+  - `box = min(box + 1, 5)`
+  - `next_review_at = today_local + interval(box)`
+  - `correct_count += 1`
+- **Any graded attempt for the word in Rounds 1–4 is wrong:**
+  - `box = 1` (demoted to Box 1 so it returns tomorrow)
+  - `next_review_at = today_local + 1 day`
+  - `mistake_count += 1`
+  - The question is pushed into the end-of-session **Mistake Review** queue.
+- **Mistake Review attempts:**
+  - Answering correctly in Mistake Review clears the item from the queue and awards partial recovery XP/feedback, but does **not** undo the demotion to Box 1 for that sprint (ensuring true spaced re-verification tomorrow).
+
+### 1.3 Retention Check (Ôn chống quên)
+
+- Purpose: Prevent long-term decay of mastered words.
+- Selection rule: In each sprint, pull **1–2 random words** where `box >= 3` AND `next_review_at <= now` (if none are due, optionally pick up to 1 oldest-reviewed word from `box >= 3` whose last review was ≥ 7 days ago).
+- Tagged as `source = "retention_check"` in the session payload.
+
+---
+
+## 2. Daily Sprint Composition (3–5 Minutes)
+
+Target session pool size: **8–10 words** per sprint.
+
+| Pool Slice | Target Count | Selection Priority |
+| --- | --- | --- |
+| **New Words** | `3` | `box = 0`, oldest ingested first |
+| **Unmastered Due** | `4–5` | `box IN (1, 2)` and `next_review_at <= today`, ordered by highest `mistake_count` DESC, then oldest `next_review_at` ASC |
+| **Retention Check** | `1–2` | `box >= 3` and `next_review_at <= today`, randomized |
+
+*Fallback:* If fewer than 3 new words exist, backfill from unmastered due words (or vice versa) so a sprint can always run whenever the database has ≥ 4 words.
+
+---
+
+## 3. Four-Round Active Recall & Interleaving Flow
+
+### Round 1 — New Word Intro + EN→VI Recognition MCQ
+1. **Intro Cards (ungraded):** Show the **3 new words** one by one:
+   - Word / phrase + phonetic (if available) + part of speech
+   - Concise Vietnamese meaning
+   - 1 short example sentence + TTS audio button
+   - Expandable drawer: nuance, collocations, memory tip
+   - Single tap button: *"Got it / Tiếp"*
+2. **Recognition MCQ (graded):** Shuffle all **8–10 session words** (3 new + 4–5 unmastered + 1–2 retention check).
+   - Prompt: English word/phrase (+ audio button).
+   - Choices: 4 Vietnamese meanings (1 correct + 3 distractors from other words in DB, preferring same category/part of speech).
+
+### Round 2 — Tap Fill-in-the-Blank & Fast Pair Matching
+1. **Fill-in-the-Blank (3–4 questions, graded):**
+   - Prompt: Example sentence with the target word/phrase blanked out (`_____`).
+   - Choices: 4 English word/phrase tap chips (1 correct + 3 distractors from session/DB).
+2. **Fast Pair Matching (1–2 boards of 4 pairs each, graded):**
+   - Left column: 4 English words/phrases.
+   - Right column: 4 shuffled Vietnamese meanings.
+   - User taps one EN tile and one VI tile to clear the pair. Wrong match briefly shakes/highlights and logs a mistake on that word.
+
+### Round 3 — Real-World Scenario MCQ (A/B/C/D)
+- **3–4 questions (graded):**
+- Context badge: e.g., `Slack`, `Code Review`, `Sprint Demo`, `Daily Life`.
+- Prompt: Short realistic situation (1–2 sentences) asking which phrasing is most natural/accurate.
+- Choices: 4 options (`A`, `B`, `C`, `D`) — 100% tap-only.
+- Post-answer: Brief 1-line feedback + expandable explanation.
+
+### Round 4 — Word Tiles Sentence Assembly (Duolingo Style)
+- **2–3 questions (graded):**
+- Prompt: Vietnamese meaning (or context cue) + optional audio hint.
+- Interactive Bank: 5–8 shuffled phrase chunks / word tiles (grouped into meaningful chunks rather than 15 tiny single words so it stays fast and thumb-friendly on iPhone).
+- Interaction: Tap a tile in the bank to append it to the answer tray; tap a tile in the answer tray to remove it; tap "Check".
+
+### End-of-Session — Mistake Review Queue
+- Collects every graded question missed in Rounds 1–4.
+- Presented one by one after Round 4 until each missed question is answered correctly once.
+- If zero mistakes were made, skip directly to the **Sprint Summary**.
+
+---
+
+## 4. Scoring & Daily Streak
+
+### 4.1 Sprint Score
+- **Accuracy Score:** `round((first_try_correct / total_graded_questions) * 100)` (0–100%).
+- **Speed Bonus / Points:**
+  - Base: `+10 pts` per first-try correct answer.
+  - Mistake recovery: `+3 pts` per cleared Mistake Review item.
+  - Time bonus: `+20 pts` if sprint completed in ≤ 5 minutes (300s) with ≥ 80% accuracy; `+10 pts` if ≤ 7 minutes.
+- Store `total_questions`, `correct_count`, `mistake_count`, `duration_seconds`, and `score` per session.
+
+### 4.2 Daily Streak
+- Computed using the configured local timezone (`APP_TIMEZONE`, default `Asia/Ho_Chi_Minh`).
+- Completing at least **1 sprint** on a calendar day marks that day as completed.
+- If yesterday was completed → `current_streak += 1`.
+- If today is already completed → `current_streak` stays unchanged (additional sprints still count toward total sprints/XP).
+- If neither today nor yesterday was completed → `current_streak` resets to `1` upon completing today's sprint.
+- Track both `current_streak` and `longest_streak`.
+
+## 5. Audio / Pronunciation (Web Speech API)
+- Use `window.speechSynthesis` with preferred English voices (`en-US` or `en-GB`, preferring enhanced/natural voices on iOS/macOS/Chrome).
+- Cancel any in-flight utterance before speaking a new word/sentence so rapid taps stay crisp.
+- Provide a normal speed (`1.0x`) tap and optional slow (`0.8x`) tap on intro/sentence cards.

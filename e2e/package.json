@@ -1,0 +1,13 @@
+{
+  "name": "lexisprint-e2e",
+  "private": true,
+  "scripts": {
+    "test:web": "playwright test --project=web",
+    "test:iphone": "playwright test --project=iphone",
+    "test:ipad": "playwright test --project=ipad",
+    "test:all": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0"
+  }
+}
