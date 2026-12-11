@@ -39,9 +39,22 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 describe('App auth unlock flow & sync error stats refresh', () => {
+  const originalInnerWidth = window.innerWidth;
+  const originalMatchMedia = window.matchMedia;
+
   afterEach(() => {
     cleanup();
     clearStoredAuthToken();
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -196,4 +209,48 @@ describe('App auth unlock flow & sync error stats refresh', () => {
     expect(setSpy).toHaveBeenCalled();
     expect(removeSpy).toHaveBeenCalled();
   });
+
+  it.each([
+    { width: 428, mode: 'mobile', mainMaxWidth: null, shellHas: 'pb-[calc(6rem+env(safe-area-inset-bottom))]' },
+    { width: 1024, mode: 'tablet', mainMaxWidth: 'max-w-[920px]', shellHas: 'pl-[96px]' },
+    { width: 1280, mode: 'desktop', mainMaxWidth: 'max-w-[1040px]', shellHas: 'pt-24' },
+  ])(
+    'applies $mode shell padding and main max-width at width $width',
+    async ({ width, mainMaxWidth, shellHas }) => {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      });
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/stats/summary') {
+          return jsonResponse(200, sampleStats);
+        }
+        return jsonResponse(404, {});
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const { container } = render(<App />);
+      await screen.findByText('10 từ');
+
+      const shell = container.querySelector('.sky-shell');
+      expect(shell?.className).toContain(shellHas);
+
+      const main = screen.getByRole('main');
+      if (mainMaxWidth) {
+        expect(main.className).toContain(mainMaxWidth);
+      } else {
+        expect(main.className).not.toContain('max-w-[880px]');
+        expect(main.className).not.toContain('max-w-[920px]');
+        expect(main.className).not.toContain('max-w-[1040px]');
+      }
+    }
+  );
 });

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import './i18n';
 import { GlassCard } from './components/GlassCard';
 import { NavChrome, type NavTab } from './components/NavChrome';
+import { useDeviceMode, type DeviceMode } from './hooks/useDeviceMode';
+import { cn } from './lib/cn';
 import {
   ApiError,
   clearStoredAuthToken,
@@ -21,8 +23,21 @@ import { ProgressScreen } from './screens/ProgressScreen';
 import { SprintScreen } from './screens/SprintScreen';
 import { WordBankScreen } from './screens/WordBankScreen';
 
+const SHELL_CHROME_PADDING_BY_MODE: Record<DeviceMode, string> = {
+  mobile: 'px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))]',
+  tablet: 'pl-[96px] pr-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-8',
+  desktop: 'px-6 pt-24 pb-8',
+};
+
+const MAIN_MAX_WIDTH_BY_MODE: Record<DeviceMode, string> = {
+  mobile: '',
+  tablet: 'max-w-[920px]',
+  desktop: 'max-w-[1040px]',
+};
+
 export function App() {
   const { t } = useTranslation();
+  const deviceMode = useDeviceMode();
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [wordBankInitialBox, setWordBankInitialBox] = useState<number | undefined>(
     undefined
@@ -154,10 +169,17 @@ export function App() {
     setActiveTab(tab);
   }, []);
 
-  const shellClassName =
-    activeSession || authRequired
-      ? 'sky-shell min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6'
-      : 'sky-shell min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 md:pl-[96px] md:pr-6 md:pb-8 desktop:pl-6 desktop:pt-24';
+  const isChromeHidden = activeSession !== null || authRequired;
+  const shellClassName = cn(
+    'sky-shell min-h-dvh',
+    isChromeHidden
+      ? 'px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6'
+      : SHELL_CHROME_PADDING_BY_MODE[deviceMode]
+  );
+  const mainClassName = cn(
+    'relative z-10 mx-auto w-full',
+    MAIN_MAX_WIDTH_BY_MODE[deviceMode]
+  );
 
   const stageKey = activeSession
     ? `sprint-${activeSession.session_id}`
@@ -174,10 +196,11 @@ export function App() {
         <NavChrome
           activeTab={activeTab}
           onSelect={handleSelectNavTab}
-          hidden={activeSession !== null || authRequired}
+          hidden={isChromeHidden}
+          deviceMode={deviceMode}
         />
 
-        <main className="relative z-10 mx-auto w-full max-w-[880px]">
+        <main className={mainClassName}>
           <motion.div
             key={stageKey}
             variants={screenVariants}

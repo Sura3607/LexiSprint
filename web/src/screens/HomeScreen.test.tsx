@@ -114,19 +114,23 @@ describe('HomeScreen & NavChrome', () => {
     expect(screen.getByText(/Đã hoàn thành hôm nay/i)).toBeInTheDocument();
   });
 
-  it('NavChrome hides completely when hidden={true} and renders 3 destinations when visible', () => {
+  it('NavChrome hides completely when hidden={true} and renders mobile, tablet, and desktop layouts', () => {
     const onSelect = vi.fn();
     const { container, rerender } = render(
-      <NavChrome activeTab="today" onSelect={onSelect} hidden={true} />
+      <NavChrome activeTab="today" onSelect={onSelect} hidden={true} deviceMode="desktop" />
     );
 
     expect(container.firstChild).toBeNull();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
 
-    rerender(<NavChrome activeTab="today" onSelect={onSelect} hidden={false} />);
+    rerender(
+      <NavChrome activeTab="today" onSelect={onSelect} hidden={false} deviceMode="desktop" />
+    );
 
-    const nav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
-    expect(nav).toBeInTheDocument();
+    const desktopNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(desktopNav).toBeInTheDocument();
+    expect(desktopNav.className).toContain('top-5');
+    expect(desktopNav.className).not.toContain('1200px');
 
     const todayBtn = screen.getByRole('button', { name: 'Hôm nay' });
     const wordsBtn = screen.getByRole('button', { name: 'Kho từ' });
@@ -147,8 +151,29 @@ describe('HomeScreen & NavChrome', () => {
     fireEvent.click(progressBtn);
     expect(onSelect).toHaveBeenCalledWith('progress');
 
-    expect(nav.className).toContain('desktop:top-5');
-    expect(nav.className).not.toContain('1200px');
+    rerender(
+      <NavChrome activeTab="words" onSelect={onSelect} hidden={false} deviceMode="tablet" />
+    );
+    const tabletNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(tabletNav.className).toContain('w-[68px]');
+    expect(tabletNav.className).toContain('rounded-[28px]');
+    expect(tabletNav.className).toContain('left-4');
+    expect(screen.getByText('Hôm nay').className).toContain('sr-only');
+    expect(screen.getByRole('button', { name: 'Kho từ' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
+
+    rerender(
+      <NavChrome activeTab="progress" onSelect={onSelect} hidden={false} deviceMode="mobile" />
+    );
+    const mobileNav = screen.getByRole('navigation', { name: 'Điều hướng chính' });
+    expect(mobileNav.className).toContain('bottom-[max(16px,env(safe-area-inset-bottom))]');
+    expect(screen.getByText('Tiến độ').className).not.toContain('sr-only');
+    expect(screen.getByRole('button', { name: 'Tiến độ' })).toHaveAttribute(
+      'aria-current',
+      'page'
+    );
   });
 
   it('honors prefers-reduced-motion on progress ring, Leitner bars, and sync spinner', () => {
