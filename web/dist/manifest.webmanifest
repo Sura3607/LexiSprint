@@ -4,8 +4,8 @@
   "description": "3-5 minute daily B1+ to B2 English micro-learning sprint",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#DEF3FF",
+  "theme_color": "#007AFF",
   "orientation": "any",
   "icons": []
 }
