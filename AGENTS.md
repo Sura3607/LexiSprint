@@ -20,6 +20,7 @@ Always check the relevant spec before implementing or modifying a subsystem:
 - REST API endpoints & JSON payloads: `specs/03-api-contract.md`
 - UI design brief & PWA constraints: `specs/04-ui-design-brief.md`
 - System architecture: `docs/architecture.md`
+- Development & TDD workflow: `docs/develop.md`
 - Deployment targets (Fly.io, VPS+Caddy, Railway/Render): `docs/deployment.md`
 
 If code and specs diverge, update the spec in the same change (or ask the user if it's a product decision).
@@ -52,6 +53,7 @@ If code and specs diverge, update the spec in the same change (or ask the user i
 
 ## 5. Coding & Testing Conventions
 
+- Follow **TDD (Red → Green → Refactor)** for both Backend services and Frontend UI — see `docs/develop.md` before writing code.
 - Keep `internal/srs` free of HTTP or SQLite dependencies where practical so algorithms are fast and trivial to unit-test with deterministic clocks (`func() time.Time`).
 - Every bug fix or algorithm change in `internal/srs` or `internal/sync` must include table-driven Go tests (`go test ./...`).
 - Use structured logging (`log/slog`). Never log secrets, API keys, or Google service account credentials.

@@ -97,7 +97,7 @@ jobs:
           retention-days: 3
 
   e2e-iphone:
-    name: E2E — iPhone 12 Pro Max
+    name: E2E — iPhone
     needs: unit-test
     runs-on: ubuntu-latest
     steps:
@@ -120,7 +120,7 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install --with-deps chromium
 
-      - name: Run iPhone 12 Pro Max E2E tests
+      - name: Run iPhone E2E tests
         run: |
           chmod +x bin/lexisprint
           PORT=8080 ./bin/lexisprint &
