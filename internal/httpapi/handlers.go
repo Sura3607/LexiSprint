@@ -267,6 +267,13 @@ func (h *apiHandler) handleSessionStart(w http.ResponseWriter, r *http.Request) 
 	}
 
 	plannedQuestions := countPlannedQuestions(payload.Rounds)
+	if !resume {
+		if err := h.store.AbandonActiveSessions(r.Context(), todayLocal); err != nil {
+			h.logger.Error("abandon active sessions failed", "local_date", todayLocal, "err", err)
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to clear prior active sessions")
+			return
+		}
+	}
 	if err := h.store.CreateSession(r.Context(), db.Session{
 		ID:             sessionID,
 		LocalDate:      todayLocal,

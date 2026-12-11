@@ -535,3 +535,43 @@ func TestGetStatsSummary(t *testing.T) {
 		t.Fatalf("unexpected LastSync: %+v", summary.LastSync)
 	}
 }
+
+func TestAbandonActiveSessions(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	for _, s := range []Session{
+		{ID: "sess_day1_a", LocalDate: "2026-12-10", Status: SessionInProgress, PayloadJSON: "{}"},
+		{ID: "sess_day1_done", LocalDate: "2026-12-10", Status: SessionCompleted, PayloadJSON: "{}"},
+		{ID: "sess_day2_a", LocalDate: "2026-12-11", Status: SessionInProgress, PayloadJSON: "{}"},
+	} {
+		if err := store.CreateSession(ctx, s); err != nil {
+			t.Fatalf("CreateSession(%s) failed: %v", s.ID, err)
+		}
+	}
+
+	if err := store.AbandonActiveSessions(ctx, "2026-12-10"); err != nil {
+		t.Fatalf("AbandonActiveSessions failed: %v", err)
+	}
+
+	activeDay1, err := store.GetActiveSession(ctx, "2026-12-10")
+	if err != nil {
+		t.Fatalf("GetActiveSession day1 failed: %v", err)
+	}
+	if activeDay1 != nil {
+		t.Fatalf("expected nil active session on 2026-12-10, got %+v", activeDay1)
+	}
+
+	gotA, err := store.GetSession(ctx, "sess_day1_a")
+	if err != nil || gotA.Status != SessionAbandoned {
+		t.Fatalf("sess_day1_a status = %v (err=%v), want %q", gotA, err, SessionAbandoned)
+	}
+	gotDone, err := store.GetSession(ctx, "sess_day1_done")
+	if err != nil || gotDone.Status != SessionCompleted {
+		t.Fatalf("sess_day1_done status = %v (err=%v), want %q", gotDone, err, SessionCompleted)
+	}
+	gotDay2, err := store.GetSession(ctx, "sess_day2_a")
+	if err != nil || gotDay2.Status != SessionInProgress {
+		t.Fatalf("sess_day2_a status = %v (err=%v), want %q", gotDay2, err, SessionInProgress)
+	}
+}

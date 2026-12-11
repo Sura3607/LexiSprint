@@ -736,6 +736,39 @@ func TestEdgeCases_ValidationTimezoneAndPagination(t *testing.T) {
 		t.Errorf("resume=false returned same session_id %q", s2.SessionID)
 	}
 
+	// Completing s2 and later calling resume=true must NOT resurrect s1 (it must be abandoned).
+	ansS2 := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/answer", map[string]any{
+		"word_id": wordIDs[0], "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 200,
+	}, nil)
+	if ansS2.Code != http.StatusOK {
+		t.Fatalf("answer on s2 status = %d, want 200", ansS2.Code)
+	}
+	compS2 := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/complete", map[string]any{
+		"duration_seconds": 60,
+	}, nil)
+	if compS2.Code != http.StatusOK {
+		t.Fatalf("complete s2 status = %d, want 200", compS2.Code)
+	}
+
+	s3Rec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": true}, nil)
+	if s3Rec.Code != http.StatusOK {
+		t.Fatalf("resume=true after complete status = %d, want 200", s3Rec.Code)
+	}
+	var s3 struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(s3Rec.Body.Bytes(), &s3)
+	if s3.SessionID == s1.SessionID || s3.SessionID == s2.SessionID {
+		t.Errorf("resume=true resurrected stale/completed session %q (s1=%q, s2=%q)", s3.SessionID, s1.SessionID, s2.SessionID)
+	}
+	oldSess, err := store.GetSession(context.Background(), s1.SessionID)
+	if err != nil {
+		t.Fatalf("GetSession(s1) error = %v", err)
+	}
+	if oldSess.Status != db.SessionAbandoned {
+		t.Errorf("s1 status = %q, want %q", oldSess.Status, db.SessionAbandoned)
+	}
+
 	// Validation on answer & complete & missing session.
 	missingAns := doJSONRequest(t, router, http.MethodPost, "/api/session/sess_missing/answer", map[string]any{
 		"word_id": wordIDs[0], "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 100,
@@ -744,21 +777,21 @@ func TestEdgeCases_ValidationTimezoneAndPagination(t *testing.T) {
 		t.Errorf("missing session answer = %d / %s, want 404 SESSION_NOT_FOUND", missingAns.Code, missingAns.Body.String())
 	}
 
-	badQType := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/answer", map[string]any{
+	badQType := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s3.SessionID+"/answer", map[string]any{
 		"word_id": wordIDs[0], "round": 1, "question_type": "essay", "is_correct": true, "response_ms": 100,
 	}, nil)
 	if badQType.Code != http.StatusBadRequest || decodeErrorCode(t, badQType) != "INVALID_REQUEST" {
 		t.Errorf("bad question_type = %d, want 400 INVALID_REQUEST", badQType.Code)
 	}
 
-	badWord := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/answer", map[string]any{
+	badWord := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s3.SessionID+"/answer", map[string]any{
 		"word_id": 999999, "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 100,
 	}, nil)
 	if badWord.Code != http.StatusBadRequest || decodeErrorCode(t, badWord) != "INVALID_REQUEST" {
 		t.Errorf("unknown word_id = %d, want 400 INVALID_REQUEST", badWord.Code)
 	}
 
-	negDur := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s2.SessionID+"/complete", map[string]any{
+	negDur := doJSONRequest(t, router, http.MethodPost, "/api/session/"+s3.SessionID+"/complete", map[string]any{
 		"duration_seconds": -5,
 	}, nil)
 	if negDur.Code != http.StatusBadRequest || decodeErrorCode(t, negDur) != "INVALID_REQUEST" {

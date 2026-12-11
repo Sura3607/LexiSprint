@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -24,12 +25,18 @@ func main() {
 		Level: slog.LevelInfo,
 	}))
 
+	if err := run(logger); err != nil {
+		logger.Error("lexisprint exited with error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
 	cfg := config.Load()
 
 	store, err := db.Open(cfg.SQLitePath)
 	if err != nil {
-		logger.Error("failed to open sqlite database", "path", cfg.SQLitePath, "err", err)
-		os.Exit(1)
+		return fmt.Errorf("open sqlite database %q: %w", cfg.SQLitePath, err)
 	}
 	defer func() {
 		if err := store.Close(); err != nil {
@@ -39,8 +46,7 @@ func main() {
 
 	distFS, err := web.DistFS()
 	if err != nil {
-		logger.Error("failed to load embedded web assets", "err", err)
-		os.Exit(1)
+		return fmt.Errorf("load embedded web assets: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -76,6 +82,7 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	serveErrCh := make(chan error, 1)
 	go func() {
 		logger.Info(
 			"starting lexisprint server",
@@ -86,18 +93,24 @@ func main() {
 			"sync_enabled", syncer != nil,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "err", err)
-			stop()
+			serveErrCh <- err
 		}
 	}()
 
-	<-ctx.Done()
-	logger.Info("shutting down server")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "err", err)
+	var runErr error
+	select {
+	case err := <-serveErrCh:
+		runErr = fmt.Errorf("http server listen: %w", err)
+		stop()
+	case <-ctx.Done():
+		logger.Info("shutting down server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			logger.Error("graceful shutdown failed", "err", err)
+		}
 	}
+
 	wg.Wait()
+	return runErr
 }

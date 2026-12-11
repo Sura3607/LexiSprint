@@ -73,6 +73,19 @@ func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
 	return scanSession(row)
 }
 
+// AbandonActiveSessions marks all in_progress sessions for localDate as abandoned.
+func (s *Store) AbandonActiveSessions(ctx context.Context, localDate string) error {
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE sessions
+		SET status = ?
+		WHERE local_date = ? AND status = ?`,
+		SessionAbandoned, localDate, SessionInProgress,
+	); err != nil {
+		return fmt.Errorf("db: abandon active sessions: %w", err)
+	}
+	return nil
+}
+
 // InsertReviewLog appends a graded answer record to review_logs.
 func (s *Store) InsertReviewLog(ctx context.Context, log ReviewLog) error {
 	isCorrect := 0
