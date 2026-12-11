@@ -11,6 +11,7 @@ import { initPairBoard, selectPairTile, type PairBoardState } from '../lib/pairM
 
 export interface Round2FillBlankViewProps {
   question: FillBlankQuestion;
+  round?: number;
   onAnswer: (req: AnswerRequest) => void | Promise<void>;
   onMistake: (question: FillBlankQuestion) => void;
   onNext: () => void;
@@ -55,6 +56,7 @@ function renderBlankedSentence(
 
 export function Round2FillBlankView({
   question,
+  round = 2,
   onAnswer,
   onMistake,
   onNext,
@@ -79,7 +81,7 @@ export function Round2FillBlankView({
       setSelectedIndex(idx);
       void onAnswer({
         word_id: question.word_id,
-        round: 2,
+        round,
         question_type: 'fill_blank',
         is_correct: isCorrect,
         response_ms: responseMs,
@@ -89,7 +91,7 @@ export function Round2FillBlankView({
         onMistake(question);
       }
     },
-    [onAnswer, onMistake, question, selectedIndex]
+    [onAnswer, onMistake, question, round, selectedIndex]
   );
 
   useEffect(() => {
@@ -132,7 +134,7 @@ export function Round2FillBlankView({
     <GlassCard variant="hero" className="flex flex-col gap-5 p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center rounded-full bg-[#007AFF]/12 px-3.5 py-1 text-xs font-semibold text-[#007AFF]">
-          Vòng 2 · Điền từ vào chỗ trống
+          {round === 5 ? 'Ôn lại · Điền từ vào chỗ trống' : 'Vòng 2 · Điền từ vào chỗ trống'}
         </span>
       </div>
 

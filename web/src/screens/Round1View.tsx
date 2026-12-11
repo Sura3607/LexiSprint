@@ -125,6 +125,7 @@ export function Round1IntroCard({
 
 export interface Round1MCQCardProps {
   question: MCQQuestion;
+  round?: number;
   onAnswer: (req: AnswerRequest) => void | Promise<void>;
   onMistake: (question: MCQQuestion) => void;
   onNext: () => void;
@@ -132,6 +133,7 @@ export interface Round1MCQCardProps {
 
 export function Round1MCQCard({
   question,
+  round = 1,
   onAnswer,
   onMistake,
   onNext,
@@ -156,7 +158,7 @@ export function Round1MCQCard({
       setSelectedIndex(idx);
       void onAnswer({
         word_id: question.word_id,
-        round: 1,
+        round,
         question_type: 'mcq_vi',
         is_correct: isCorrect,
         response_ms: responseMs,
@@ -166,7 +168,7 @@ export function Round1MCQCard({
         onMistake(question);
       }
     },
-    [onAnswer, onMistake, question, selectedIndex]
+    [onAnswer, onMistake, question, round, selectedIndex]
   );
 
   useEffect(() => {
@@ -207,7 +209,7 @@ export function Round1MCQCard({
     <GlassCard variant="hero" className="flex flex-col gap-5 p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center rounded-full bg-[#007AFF]/12 px-3.5 py-1 text-xs font-semibold text-[#007AFF]">
-          Vòng 1 · Nhận diện EN → VI
+          {round === 5 ? 'Ôn lại · Nhận diện EN → VI' : 'Vòng 1 · Nhận diện EN → VI'}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {question.source === 'retention_check' ? (

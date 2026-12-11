@@ -221,11 +221,22 @@ describe('Round1View & SprintScreen', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('SprintScreen skips intro_words and 2 already-answered Round 1 items on resume, rendering the 3rd question directly', () => {
+  it('SprintScreen skips intro_words and 2 already-answered Round 1 items on resume, rendering the 3rd question directly', async () => {
     const onExit = vi.fn();
     const submitAnswerFn = vi.fn().mockResolvedValue({
       recorded: true,
       added_to_mistake_queue: false,
+    });
+    const completeSessionFn = vi.fn().mockResolvedValue({
+      session_id: 'sess_test_1',
+      score: 95,
+      accuracy_percent: 67,
+      correct_count: 2,
+      mistake_count: 1,
+      duration_seconds: 60,
+      current_streak: 1,
+      longest_streak: 1,
+      word_updates: [],
     });
 
     const resumedSession = makeSession({
@@ -240,6 +251,7 @@ describe('Round1View & SprintScreen', () => {
         session={resumedSession}
         onExit={onExit}
         submitAnswerFn={submitAnswerFn}
+        completeSessionFn={completeSessionFn}
       />
     );
 
@@ -255,7 +267,7 @@ describe('Round1View & SprintScreen', () => {
     // Mistake queue initialized from unanswered round 1 mistake (word_id 2)
     expect(screen.getByText(/1 lỗi/i)).toBeInTheDocument();
 
-    // Answer the 3rd question and advance to transitional completion card
+    // Answer the 3rd question and advance to Mistake Review for word_id 2
     fireEvent.click(screen.getByRole('button', { name: /nút thắt cổ chai/i }));
     expect(submitAnswerFn).toHaveBeenCalledWith('sess_test_1', {
       word_id: 3,
@@ -266,7 +278,14 @@ describe('Round1View & SprintScreen', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Tiếp/i }));
-    expect(screen.getByText(/Hoàn thành/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ôn lại lỗi sai/i)).toBeInTheDocument();
+    expect(screen.getByText('mitigate')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /giảm thiểu/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Tiếp/i }));
+
+    expect(await screen.findByText(/Hoàn thành Sprint/i)).toBeInTheDocument();
+    expect(completeSessionFn).toHaveBeenCalledTimes(1);
 
     const homeBtn = screen.getByRole('button', { name: /Về trang chủ/i });
     fireEvent.click(homeBtn);
