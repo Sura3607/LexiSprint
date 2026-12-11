@@ -112,9 +112,9 @@ describe('SummaryView & SprintScreen Round 3–4, Mistake Review, and Completion
     expect(screen.getByText(/Kỷ lục: 7/i)).toBeInTheDocument();
 
     expect(screen.getByText('align on')).toBeInTheDocument();
-    expect(screen.getByText('B1 → B2')).toBeInTheDocument();
+    expect(screen.getByText('Chớm nhớ → Quen mặt')).toBeInTheDocument();
     expect(screen.getByText('mitigate')).toBeInTheDocument();
-    expect(screen.getByText('B3 → B1')).toBeInTheDocument();
+    expect(screen.getByText('Nhớ khá → Chớm nhớ')).toBeInTheDocument();
 
     const homeBtn = screen.getByRole('button', { name: /Về trang chủ/i });
     expect(homeBtn.className).toContain('min-h-[52px]');

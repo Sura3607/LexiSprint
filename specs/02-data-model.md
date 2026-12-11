@@ -32,6 +32,7 @@ Stores vocabulary items synced from Google Sheets (1-way).
 | `tiles_json` | `TEXT DEFAULT ''` | Optional JSON array of phrase chunks for Round 4 (`["Let's", "push back on", "that deadline."]`) |
 | `note_vi` | `TEXT DEFAULT ''` | Collapsible explanation, nuance, or memory tip |
 | `sheet_row_num` | `INTEGER` | Last known row number in Google Sheet |
+| `sheet_updated_at` | `TEXT NOT NULL DEFAULT ''` | Optional ISO-8601 timestamp from Sheet column `N` (`updated_at`) |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | First synced timestamp |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | Last updated timestamp |
 
@@ -106,11 +107,24 @@ Audit log of Google Sheets 1-way sync executions.
 | `started_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `finished_at` | `DATETIME` | |
 
+### 2.7 `sync_state`
+Singleton checkpoint table (`id = 1`, added in `002_sync_optimization.sql`) used to avoid redundant CSV parsing and full-sheet scans.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | `INTEGER PRIMARY KEY CHECK (id = 1)` | Singleton row |
+| `last_csv_hash` | `TEXT NOT NULL DEFAULT ''` | SHA-256 hex digest of the last successfully synced CSV payload |
+| `last_query_key` | `TEXT NOT NULL DEFAULT ''` | Query identifier (`full` or `tq:<query>`) matching `last_csv_hash` |
+| `last_sheet_updated_at` | `TEXT NOT NULL DEFAULT ''` | High-watermark ISO-8601 `updated_at` seen in Sheet column `N` |
+| `last_synced_row_count` | `INTEGER NOT NULL DEFAULT 0` | Data row count from last full/offset sync for `gviz/tq` offset fallback |
+| `last_full_sync_at` | `DATETIME NOT NULL DEFAULT ''` | RFC3339 UTC timestamp of the last full sync (triggers weekly full sync) |
+| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
+
 ---
 
 ## 3. Google Sheets 1-Way Sync Contract
 
-Gemini's scheduled automation appends rows to a sheet tab named `Inbox` (columns `A:M`).
+Gemini's scheduled automation appends rows to a sheet tab named `Inbox` (columns `A:N`).
 
 | Col | Header | Required | Example |
 | --- | --- | --- | --- |
@@ -127,13 +141,21 @@ Gemini's scheduled automation appends rows to a sheet tab named `Inbox` (columns
 | `K` | `scenario_options` | No | Pipe-separated `opt1\|opt2\|opt3\|opt4` (first option is correct; backend shuffles at runtime) |
 | `L` | `word_tiles` | No | Pipe-separated chunks `We should\|push back on\|the scope\|before committing.` |
 | `M` | `note_vi` | No | `Dùng lịch sự hơn "reject"; hay đi với scope, deadline, timeline.` |
+| `N` | `updated_at` | No | `2026-12-11T08:40:00Z` (ISO-8601 UTC plain text for incremental `gviz/tq` filtering) |
 
 ### Sync Rules
 1. **1-Way Only:** Go backend only reads from the Sheet and never modifies it.
-2. **Idempotency:** `source_key = strings.ToLower(strings.TrimSpace(term))`.
+2. **Idempotency & Single-Transaction Batching:** `source_key = strings.ToLower(strings.TrimSpace(term))`.
+   - All upserts in a sync pass execute inside **one SQLite transaction**.
    - New `source_key` → `INSERT INTO words` + `INSERT INTO srs_state (box=0, next_review_at=today)`.
    - Existing `source_key` → update metadata columns if changed, **never** reset `srs_state`.
-3. **Graceful Fallbacks:**
+3. **SHA-256 Change Detection:** Before parsing CSV or touching SQLite, the worker hashes the raw CSV payload (SHA-256). If both hash and query key match `sync_state`, parsing and DB writes are skipped.
+4. **Incremental `gviz/tq` Query + Periodic Full Sync:**
+   - When `GOOGLE_SHEETS_CSV_URL` targets `/gviz/tq` and a full sync completed within the last 7 days:
+     - If `last_sheet_updated_at` is set, query `select * where N >= '<last_sheet_updated_at>'`.
+     - Otherwise, if `last_synced_row_count > 0`, query `select * offset <last_synced_row_count>`.
+   - Every 7 days (or on first sync), run a full sync without `tq` filtering to catch any manual edits to older rows.
+5. **Graceful Fallbacks:**
    - If `word_tiles` is empty, the session engine auto-chunks `example_en` into 4–7 tiles.
    - If `scenario_prompt` is empty, Round 3 prefers words that have scenario data (and falls back to context-based MCQ if needed).
-4. **Validation:** Rows missing `term`, `meaning_vi`, or `example_en` are counted as `rows_skipped` and logged without aborting the sync batch.
+6. **Validation:** Rows missing `term`, `meaning_vi`, or `example_en` are counted as `rows_skipped` and logged without aborting the sync batch.

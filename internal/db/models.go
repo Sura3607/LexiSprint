@@ -35,9 +35,10 @@ type Word struct {
 	ExampleVI    string `json:"example_vi"`
 	ScenarioJSON string `json:"scenario_json"`
 	TilesJSON    string `json:"tiles_json"`
-	NoteVI       string `json:"note_vi"`
-	SheetRowNum  int    `json:"sheet_row_num,omitempty"`
-	CreatedAt    string `json:"created_at,omitempty"`
+	NoteVI         string `json:"note_vi"`
+	SheetRowNum    int    `json:"sheet_row_num,omitempty"`
+	SheetUpdatedAt string `json:"sheet_updated_at,omitempty"`
+	CreatedAt      string `json:"created_at,omitempty"`
 	UpdatedAt    string `json:"updated_at,omitempty"`
 }
 
@@ -124,6 +125,15 @@ type SyncRun struct {
 	ErrorMessage string `json:"error_message,omitempty"`
 	StartedAt    string `json:"started_at,omitempty"`
 	FinishedAt   string `json:"finished_at,omitempty"`
+}
+
+// SyncState stores checkpoint metadata for SHA-256 skip and incremental syncs.
+type SyncState struct {
+	LastCSVHash        string `json:"last_csv_hash"`
+	LastQueryKey       string `json:"last_query_key"`
+	LastSheetUpdatedAt string `json:"last_sheet_updated_at"`
+	LastSyncedRowCount int    `json:"last_synced_row_count"`
+	LastFullSyncAt     string `json:"last_full_sync_at"`
 }
 
 // DueCounts holds dashboard counts of words due for review on a local date.

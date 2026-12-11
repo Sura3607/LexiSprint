@@ -360,12 +360,12 @@ func TestWorkerRunOnce_IdempotentAndLogsSyncRun(t *testing.T) {
 		t.Errorf("SRS state was mutated on sync: %+v", updatedWord.SRS)
 	}
 
-	// 3. Third RunOnce with unchanged CSV: 0 updated.
+	// 3. Third RunOnce with unchanged CSV: SHA-256 hash matches, so parsing & DB writes are skipped.
 	res3, err := worker.RunOnce(ctx)
 	if err != nil {
 		t.Fatalf("third RunOnce failed: %v", err)
 	}
-	if res3.RowsUpdated != 0 || res3.RowsInserted != 0 || res3.RowsSkipped != 1 {
+	if !res3.Unchanged || res3.RowsUpdated != 0 || res3.RowsInserted != 0 || res3.RowsRead != 0 || res3.RowsSkipped != 0 {
 		t.Fatalf("unexpected third result: %+v", res3)
 	}
 
@@ -482,5 +482,161 @@ func TestNewWorker_InvalidTimezoneFallsBackToDefault(t *testing.T) {
 	}
 	if words[0].SRS.NextReviewAt != "2026-12-11" {
 		t.Fatalf("NextReviewAt = %q, want %q (Asia/Ho_Chi_Minh fallback)", words[0].SRS.NextReviewAt, "2026-12-11")
+	}
+}
+
+func TestWorkerRunOnce_IncrementalGVizUpdatedAtAndWeeklyFullSync(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	const header = "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en,example_vi,scenario_context,scenario_prompt,scenario_options,word_tiles,note_vi,updated_at\n"
+	fullCSV1 := header +
+		"push back on,,phrasal verb,B2,workplace,thương lượng lại,We should push back on the scope.,,,,,,,2026-12-11T08:40:00Z\n" +
+		"bottleneck,,noun,B2,developer,điểm nghẽn,DB is the bottleneck.,,,,,,,2026-12-11T08:40:00Z\n"
+	incCSV := header +
+		"roll out,,phrasal verb,B2,developer,triển khai dần,Roll out the update.,,,,,,,2026-12-11T09:15:00Z\n"
+	fullCSV2 := fullCSV1 +
+		"roll out,,phrasal verb,B2,developer,triển khai dần dần,Roll out the update.,,,,,,,2026-12-18T09:00:00Z\n"
+
+	var receivedTQs []string
+	var respBody atomic.Value
+	respBody.Store(fullCSV1)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedTQs = append(receivedTQs, r.URL.Query().Get("tq"))
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		_, _ = io.WriteString(w, respBody.Load().(string))
+	}))
+	defer srv.Close()
+
+	currentTime := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	worker := NewWorker(
+		store,
+		&CSVSource{URL: srv.URL + "/gviz/tq?tqx=out:csv&sheet=Inbox"},
+		"Asia/Ho_Chi_Minh",
+		func() time.Time { return currentTime },
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+
+	// 1. First run: full sync (no tq).
+	res1, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("run 1 failed: %v", err)
+	}
+	if res1.Mode != "full" || res1.RowsInserted != 2 {
+		t.Fatalf("run 1 unexpected: %+v", res1)
+	}
+	if receivedTQs[0] != "" {
+		t.Fatalf("run 1 tq = %q, want empty", receivedTQs[0])
+	}
+
+	// 2. Second run (1 hour later): incremental query by updated_at (column N).
+	currentTime = currentTime.Add(time.Hour)
+	respBody.Store(incCSV)
+	res2, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("run 2 failed: %v", err)
+	}
+	if res2.Mode != "incremental_updated_at" || res2.RowsInserted != 1 {
+		t.Fatalf("run 2 unexpected: %+v", res2)
+	}
+	wantTQ2 := "select * where N >= '2026-12-11T08:40:00Z'"
+	if receivedTQs[1] != wantTQ2 {
+		t.Fatalf("run 2 tq = %q, want %q", receivedTQs[1], wantTQ2)
+	}
+
+	// 3. Third run (same watermark query returns identical CSV): SHA-256 skip.
+	currentTime = currentTime.Add(time.Hour)
+	// Watermark advanced to 2026-12-11T09:15:00Z on run 2; run 3 uses that new query once, then run 4 hits hash cache.
+	respBody.Store(header)
+	res3, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("run 3 failed: %v", err)
+	}
+	wantTQ3 := "select * where N >= '2026-12-11T09:15:00Z'"
+	if receivedTQs[2] != wantTQ3 || res3.RowsRead != 0 {
+		t.Fatalf("run 3 unexpected: tq=%q res=%+v", receivedTQs[2], res3)
+	}
+
+	res4, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("run 4 failed: %v", err)
+	}
+	if !res4.Unchanged || res4.Mode != "incremental_updated_at" {
+		t.Fatalf("run 4 expected SHA-256 unchanged skip, got %+v", res4)
+	}
+
+	// 4. After 7 days: automatic periodic full sync (tq == "").
+	currentTime = currentTime.Add(7 * 24 * time.Hour)
+	respBody.Store(fullCSV2)
+	res5, err := worker.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("run 5 failed: %v", err)
+	}
+	if res5.Mode != "full" || res5.RowsUpdated != 1 || res5.RowsInserted != 0 {
+		t.Fatalf("run 5 expected weekly full sync with 1 update, got %+v", res5)
+	}
+	if receivedTQs[4] != "" {
+		t.Fatalf("run 5 tq = %q, want empty for weekly full sync", receivedTQs[4])
+	}
+}
+
+func TestWorkerRunOnce_IncrementalGVizOffsetFallback(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	const header = "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en\n"
+	fullCSV := header +
+		"push back on,,phrasal verb,B2,workplace,thương lượng lại,We should push back on the scope.\n" +
+		"bottleneck,,noun,B2,developer,điểm nghẽn,DB is the bottleneck.\n"
+	offsetCSV := header +
+		"roll out,,phrasal verb,B2,developer,triển khai dần,Roll out the update.\n"
+
+	var receivedTQs []string
+	var respBody atomic.Value
+	respBody.Store(fullCSV)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedTQs = append(receivedTQs, r.URL.Query().Get("tq"))
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		_, _ = io.WriteString(w, respBody.Load().(string))
+	}))
+	defer srv.Close()
+
+	currentTime := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	worker := NewWorker(
+		store,
+		&CSVSource{URL: srv.URL + "/gviz/tq?tqx=out:csv&sheet=Inbox"},
+		"Asia/Ho_Chi_Minh",
+		func() time.Time { return currentTime },
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+
+	// Run 1: full sync (no updated_at values in sheet).
+	res1, err := worker.RunOnce(ctx)
+	if err != nil || res1.Mode != "full" || res1.RowsInserted != 2 {
+		t.Fatalf("run 1 unexpected: res=%+v err=%v", res1, err)
+	}
+
+	// Run 2: falls back to `select * offset 2` since no updated_at column was populated.
+	currentTime = currentTime.Add(time.Hour)
+	respBody.Store(offsetCSV)
+	res2, err := worker.RunOnce(ctx)
+	if err != nil || res2.Mode != "incremental_offset" || res2.RowsInserted != 1 {
+		t.Fatalf("run 2 unexpected: res=%+v err=%v", res2, err)
+	}
+	if receivedTQs[1] != "select * offset 2" {
+		t.Fatalf("run 2 tq = %q, want %q", receivedTQs[1], "select * offset 2")
+	}
+
+	// Run 3: offset advanced to 3.
+	currentTime = currentTime.Add(time.Hour)
+	respBody.Store(header)
+	res3, err := worker.RunOnce(ctx)
+	if err != nil || res3.Mode != "incremental_offset" || res3.RowsRead != 0 {
+		t.Fatalf("run 3 unexpected: res=%+v err=%v", res3, err)
+	}
+	if receivedTQs[2] != "select * offset 3" {
+		t.Fatalf("run 3 tq = %q, want %q", receivedTQs[2], "select * offset 3")
 	}
 }

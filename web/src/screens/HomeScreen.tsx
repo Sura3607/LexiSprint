@@ -1,5 +1,11 @@
-import type { BoxDistribution, StatsSummary } from '../lib/api';
+import { motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
+import type { StatsSummary } from '../lib/api';
+import { cn } from '../lib/cn';
+import { APPLE_EASE, SPRING_SNAPPY } from '../lib/motion';
 import { GlassCard } from '../components/GlassCard';
+import { MasteryChart } from '../components/MasteryChart';
 import {
   ArrowRightIcon,
   CheckCircleIcon,
@@ -14,9 +20,9 @@ export interface HomeScreenProps {
   error?: string | null;
   onStartSprint: () => void;
   onTriggerSync: () => void;
+  onInspectStage?: (box: number) => void;
 }
 
-const BOX_KEYS: Array<keyof BoxDistribution> = ['0', '1', '2', '3', '4', '5'];
 const RING_RADIUS = 54;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -27,7 +33,10 @@ export function HomeScreen({
   error = null,
   onStartSprint,
   onTriggerSync,
+  onInspectStage,
 }: HomeScreenProps) {
+  const { t } = useTranslation();
+
   const newCount = stats?.due_counts.new ?? 0;
   const unmasteredCount = stats?.due_counts.unmastered ?? 0;
   const retentionCount = stats?.due_counts.retention_check ?? 0;
@@ -41,26 +50,22 @@ export function HomeScreen({
   const hasInsufficientWords = stats !== null && totalWords < 4;
   const canStart = !loading && stats !== null && !hasInsufficientWords;
 
-  const ringRatio = completedToday && dueTotal === 0
-    ? 1
-    : dueTotal > 0
-      ? Math.min(1, Math.max(0.12, dueTotal / 10))
-      : 0;
+  const ringRatio =
+    completedToday && dueTotal === 0
+      ? 1
+      : dueTotal > 0
+        ? Math.min(1, Math.max(0.12, dueTotal / 10))
+        : 0;
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - ringRatio);
 
-  const boxCounts = BOX_KEYS.map((key) => stats?.box_distribution[key] ?? 0);
-  const maxBoxCount = Math.max(1, ...boxCounts);
-
   return (
-    <section aria-label="Trang chủ hôm nay" className="mx-auto w-full max-w-[880px]">
+    <section aria-label={t('home.ariaLabel')} className="mx-auto w-full max-w-[880px]">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-            LexiSprint
+            {t('brand.name')}
           </h1>
-          <p className="mt-0.5 text-sm text-[#475569]">
-            Sprint tiếng Anh B1+–B2 · 3–5 phút mỗi ngày
-          </p>
+          <p className="mt-0.5 text-sm text-[#475569]">{t('brand.subtitle')}</p>
         </div>
 
         {stats?.local_date && (
@@ -77,11 +82,7 @@ export function HomeScreen({
             className="flex w-full flex-col items-center justify-between gap-6 p-6 text-center sm:p-8"
           >
             <div className="relative flex h-[152px] w-[152px] items-center justify-center">
-              <svg
-                viewBox="0 0 132 132"
-                className="h-full w-full"
-                aria-hidden="true"
-              >
+              <svg viewBox="0 0 132 132" className="h-full w-full" aria-hidden="true">
                 <defs>
                   <linearGradient
                     id="lexisprint-ring-grad"
@@ -102,7 +103,7 @@ export function HomeScreen({
                   stroke="rgba(255, 255, 255, 0.72)"
                   strokeWidth="10"
                 />
-                <circle
+                <motion.circle
                   cx="66"
                   cy="66"
                   r={RING_RADIUS}
@@ -111,30 +112,36 @@ export function HomeScreen({
                   strokeWidth="10"
                   strokeLinecap="round"
                   strokeDasharray={RING_CIRCUMFERENCE}
-                  strokeDashoffset={strokeDashoffset}
+                  initial={false}
+                  animate={{ strokeDashoffset }}
+                  transition={{ duration: 0.6, ease: APPLE_EASE }}
                   transform="rotate(-90 66 66)"
                   className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="text-3xl font-bold tracking-tight text-[#0F172A] tabular-nums">
-                  {loading && !stats ? '—' : `${dueTotal} từ`}
+                  {loading && !stats
+                    ? '—'
+                    : t('common.wordsCount', { count: dueTotal })}
                 </span>
                 <span className="mt-0.5 text-xs font-medium text-[#64748B]">
-                  {completedToday && dueTotal === 0 ? 'Đã xong hôm nay' : 'Sprint hôm nay'}
+                  {completedToday && dueTotal === 0
+                    ? t('home.doneToday')
+                    : t('home.todaySprint')}
                 </span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2">
               <span className="rounded-full border border-white/85 bg-white/65 px-3.5 py-1.5 text-xs font-semibold text-[#0F172A] tabular-nums">
-                {newCount} mới
+                {t('home.newCount', { count: newCount })}
               </span>
               <span className="rounded-full border border-white/85 bg-white/65 px-3.5 py-1.5 text-xs font-semibold text-[#0F172A] tabular-nums">
-                {unmasteredCount} ôn
+                {t('home.reviewCount', { count: unmasteredCount })}
               </span>
               <span className="rounded-full border border-white/85 bg-white/65 px-3.5 py-1.5 text-xs font-semibold text-[#0F172A] tabular-nums">
-                {retentionCount} chống quên
+                {t('home.retentionCount', { count: retentionCount })}
               </span>
             </div>
 
@@ -150,36 +157,43 @@ export function HomeScreen({
             {hasInsufficientWords && (
               <div className="flex w-full flex-col items-center gap-3 rounded-2xl border border-white/85 bg-white/60 p-4 text-center">
                 <p className="text-xs leading-relaxed text-[#475569]">
-                  Kho từ hiện có{' '}
+                  {t('home.insufficientPrefix')}{' '}
                   <span className="font-semibold text-[#0F172A] tabular-nums">
                     {totalWords}
                   </span>{' '}
-                  từ. Cần ít nhất 4 từ để bắt đầu một sprint.
+                  {t('home.insufficientSuffix')}
                 </p>
-                <button
+                <motion.button
                   type="button"
                   onClick={onTriggerSync}
                   disabled={syncing}
-                  className="mat-ios-glass spring-btn inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-[#007AFF] disabled:cursor-not-allowed disabled:opacity-60"
+                  whileTap={syncing ? undefined : { scale: 0.96 }}
+                  transition={SPRING_SNAPPY}
+                  className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-[#007AFF] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <RefreshIcon
                     size={16}
-                    className={syncing ? 'animate-spin motion-reduce:animate-none' : ''}
+                    className={cn(syncing && 'animate-spin motion-reduce:animate-none')}
                   />
-                  <span>{syncing ? 'Đang đồng bộ...' : 'Sync Google Sheet'}</span>
-                </button>
+                  <span>{syncing ? t('common.syncing') : t('common.syncSheet')}</span>
+                </motion.button>
               </div>
             )}
 
-            <button
+            <motion.button
               type="button"
               onClick={onStartSprint}
               disabled={!canStart}
-              className="cta-pill spring-btn inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-45"
+              whileHover={canStart ? { y: -1 } : undefined}
+              whileTap={canStart ? { scale: 0.965 } : undefined}
+              transition={SPRING_SNAPPY}
+              className="cta-pill inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-base font-semibold disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <span>{loading && !stats ? 'Đang tải...' : 'Bắt đầu ngay'}</span>
+              <span>
+                {loading && !stats ? t('common.loading') : t('home.startNow')}
+              </span>
               <ArrowRightIcon size={18} />
-            </button>
+            </motion.button>
           </GlassCard>
         </div>
 
@@ -193,12 +207,12 @@ export function HomeScreen({
                 <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-sky-100/80 text-[#007AFF]">
                   <FlameIcon size={18} />
                 </span>
-                <span>Chuỗi ngày học</span>
+                <span>{t('home.streakTitle')}</span>
               </div>
               {completedToday && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/85 px-2.5 py-1 text-xs font-semibold text-[#059669]">
                   <CheckCircleIcon size={14} />
-                  <span>Đã hoàn thành hôm nay</span>
+                  <span>{t('common.completedToday')}</span>
                 </span>
               )}
             </div>
@@ -208,50 +222,35 @@ export function HomeScreen({
                 <span className="text-3xl font-bold tracking-tight text-[#0F172A] tabular-nums">
                   {currentStreak}
                 </span>
-                <span className="text-sm font-medium text-[#475569]">ngày</span>
+                <span className="text-sm font-medium text-[#475569]">
+                  {t('common.days')}
+                </span>
               </div>
               <span className="text-xs font-medium text-[#64748B] tabular-nums">
-                Kỷ lục: {longestStreak} ngày
+                {t('common.recordDays', { count: longestStreak })}
               </span>
             </div>
           </GlassCard>
 
           <GlassCard
             variant="secondary"
-            className="hidden flex-1 flex-col justify-between gap-4 p-6 md:flex"
+            className="flex flex-1 flex-col justify-between gap-4 p-6"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-[#0F172A]">
-                Hộp Leitner B0–B5
+                {t('home.leitnerTitle')}
               </h2>
               <span className="text-xs font-medium text-[#64748B] tabular-nums">
-                Tổng {totalWords} từ
+                {t('common.totalWords', { count: totalWords })}
               </span>
             </div>
 
-            <div className="flex flex-col gap-2.5">
-              {BOX_KEYS.map((key, idx) => {
-                const count = boxCounts[idx];
-                const widthPercent =
-                  count === 0 ? 0 : Math.max(8, Math.round((count / maxBoxCount) * 100));
-                return (
-                  <div key={key} className="flex items-center gap-3">
-                    <span className="w-7 text-xs font-semibold text-[#475569] tabular-nums">
-                      {`B${key}`}
-                    </span>
-                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/75">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#007AFF] transition-all duration-300 motion-reduce:transition-none"
-                        style={{ width: `${widthPercent}%` }}
-                      />
-                    </div>
-                    <span className="w-8 text-right text-xs font-semibold text-[#0F172A] tabular-nums">
-                      {count}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <MasteryChart
+              distribution={stats?.box_distribution}
+              totalWords={totalWords}
+              compact
+              onInspectStage={onInspectStage}
+            />
           </GlassCard>
         </div>
       </div>

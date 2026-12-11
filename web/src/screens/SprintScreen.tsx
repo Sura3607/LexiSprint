@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
+import '../i18n';
 import { GlassCard } from '../components/GlassCard';
 import { CloseIcon, RefreshIcon } from '../components/Icons';
 import {
@@ -17,6 +20,7 @@ import {
   type SessionStartResponse,
   type WordTilesQuestion,
 } from '../lib/api';
+import { APPLE_EASE, SPRING_SNAPPY, cardStageVariants } from '../lib/motion';
 import { speak, stop } from '../lib/speech';
 import { Round1IntroCard, Round1MCQCard } from './Round1View';
 import { Round2FillBlankView, Round2PairMatchView } from './Round2View';
@@ -292,6 +296,7 @@ export function SprintScreen({
   submitAnswerFn = submitAnswer,
   completeSessionFn = completeSession,
 }: SprintScreenProps) {
+  const { t } = useTranslation();
   const steps = useMemo(() => buildInitialSteps(session), [session]);
   const answeredPairMatchIds = useMemo(() => {
     const ids = new Set<number>();
@@ -581,28 +586,49 @@ export function SprintScreen({
       ? 100
       : Math.round(((stepIndex + 1) / totalSteps) * 100);
 
+  const stageKey =
+    phase === 'rounds' && currentStep
+      ? currentStep.kind === 'intro'
+        ? `intro-${currentStep.word.word_id}`
+        : currentStep.kind === 'round1_mcq'
+          ? `r1-${currentStep.question.word_id}`
+          : currentStep.kind === 'round2_fill_blank'
+            ? `r2-fill-${currentStep.question.word_id}`
+            : currentStep.kind === 'round2_pair_match'
+              ? `r2-pair-${currentStep.board.board_index}`
+              : currentStep.kind === 'round3_scenario'
+                ? `r3-${currentStep.question.word_id}`
+                : `r4-${currentStep.question.word_id}`
+      : phase === 'mistake_review' && activeMistake
+        ? `mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`
+        : phase;
+
   return (
     <section
-      aria-label="Phiên học Sprint"
+      aria-label={t('sprint.ariaLabel')}
       className="mx-auto flex w-full max-w-[660px] flex-col gap-5"
     >
       {phase !== 'summary' ? (
         <header className="flex items-center gap-3">
-          <button
+          <motion.button
             type="button"
             onClick={onExit}
-            aria-label="Thoát sprint"
-            className="mat-ios-glass spring-btn inline-flex min-h-[48px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+            aria-label={t('sprint.exitAria')}
+            whileTap={{ scale: 0.92 }}
+            transition={SPRING_SNAPPY}
+            className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[48px] min-w-[48px] shrink-0 cursor-pointer items-center justify-center rounded-full text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
           >
             <CloseIcon size={20} />
-          </button>
+          </motion.button>
 
           <div className="mat-ios-glass flex min-h-[48px] flex-1 items-center gap-3 rounded-full px-4">
             <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/75">
-              <div
+              <motion.div
                 data-testid="sprint-progress-fill"
-                className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#007AFF] transition-[width] duration-300 ease-out motion-reduce:transition-none"
-                style={{ width: `${progressPercent}%` }}
+                className="h-full w-full origin-left rounded-full bg-gradient-to-r from-[#38BDF8] to-[#007AFF] motion-reduce:transition-none"
+                initial={false}
+                animate={{ scaleX: Math.max(0, Math.min(1, progressPercent / 100)) }}
+                transition={{ duration: 0.35, ease: APPLE_EASE }}
               />
             </div>
             <span className="text-xs font-semibold text-[#0F172A] tabular-nums">
@@ -611,9 +637,14 @@ export function SprintScreen({
           </div>
 
           {mistakeQueue.length > 0 ? (
-            <span className="inline-flex min-h-[40px] shrink-0 items-center rounded-full border border-rose-200/80 bg-rose-50/85 px-3 text-xs font-semibold text-[#E11D48] tabular-nums">
-              {`${mistakeQueue.length} lỗi`}
-            </span>
+            <motion.span
+              initial={{ scale: 0.85, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={SPRING_SNAPPY}
+              className="inline-flex min-h-[40px] shrink-0 items-center rounded-full border border-rose-200/80 bg-rose-50/85 px-3 text-xs font-semibold text-[#E11D48] tabular-nums"
+            >
+              {t('sprint.mistakesCount', { count: mistakeQueue.length })}
+            </motion.span>
           ) : null}
 
           <span className="hidden text-xs font-medium text-[#64748B] tabular-nums sm:inline">
@@ -633,157 +664,168 @@ export function SprintScreen({
             onClick={() => setSubmitError(null)}
             className="min-h-[48px] min-w-[48px] cursor-pointer rounded-full px-3 font-semibold hover:bg-rose-100/70"
           >
-            Đóng
+            {t('common.close')}
           </button>
         </div>
       ) : null}
 
-      {phase === 'rounds' && currentStep ? (
-        currentStep.kind === 'intro' ? (
-          <Round1IntroCard
-            key={`intro-${currentStep.word.word_id}`}
-            word={currentStep.word}
-            index={currentStep.introIndex}
-            total={currentStep.introTotal}
-            onNext={handleNext}
-          />
-        ) : currentStep.kind === 'round1_mcq' ? (
-          <Round1MCQCard
-            key={`r1-${currentStep.question.word_id}`}
-            question={currentStep.question}
-            onAnswer={handleAnswer}
-            onMistake={handleRound1Mistake}
-            onNext={handleNext}
-          />
-        ) : currentStep.kind === 'round2_fill_blank' ? (
-          <Round2FillBlankView
-            key={`r2-fill-${currentStep.question.word_id}`}
-            question={currentStep.question}
-            onAnswer={handleAnswer}
-            onMistake={handleRound2FillBlankMistake}
-            onNext={handleNext}
-          />
-        ) : currentStep.kind === 'round2_pair_match' ? (
-          <Round2PairMatchView
-            key={`r2-pair-${currentStep.board.board_index}`}
-            board={currentStep.board}
-            initialClearedIds={currentStep.board.pairs
-              .filter((p) => answeredPairMatchIds.has(p.word_id))
-              .map((p) => p.word_id)}
-            onAnswer={handleAnswer}
-            onMistake={handleRound2PairMatchMistake}
-            onNext={handleNext}
-          />
-        ) : currentStep.kind === 'round3_scenario' ? (
-          <Round3View
-            key={`r3-${currentStep.question.word_id}`}
-            question={currentStep.question}
-            onAnswer={handleAnswer}
-            onMistake={() => handleRound3Mistake(currentStep.question)}
-            onNext={handleNext}
-          />
-        ) : currentStep.kind === 'round4_word_tiles' ? (
-          <Round4View
-            key={`r4-${currentStep.question.word_id}`}
-            question={currentStep.question}
-            onAnswer={handleAnswer}
-            onMistake={() => handleRound4Mistake(currentStep.question)}
-            onNext={handleNext}
-          />
-        ) : null
-      ) : null}
+      <motion.div
+        key={stageKey}
+        variants={cardStageVariants}
+        initial="initial"
+        animate="animate"
+      >
+          {phase === 'rounds' && currentStep ? (
+            currentStep.kind === 'intro' ? (
+              <Round1IntroCard
+                key={`intro-${currentStep.word.word_id}`}
+                word={currentStep.word}
+                index={currentStep.introIndex}
+                total={currentStep.introTotal}
+                onNext={handleNext}
+              />
+            ) : currentStep.kind === 'round1_mcq' ? (
+              <Round1MCQCard
+                key={`r1-${currentStep.question.word_id}`}
+                question={currentStep.question}
+                onAnswer={handleAnswer}
+                onMistake={handleRound1Mistake}
+                onNext={handleNext}
+              />
+            ) : currentStep.kind === 'round2_fill_blank' ? (
+              <Round2FillBlankView
+                key={`r2-fill-${currentStep.question.word_id}`}
+                question={currentStep.question}
+                onAnswer={handleAnswer}
+                onMistake={handleRound2FillBlankMistake}
+                onNext={handleNext}
+              />
+            ) : currentStep.kind === 'round2_pair_match' ? (
+              <Round2PairMatchView
+                key={`r2-pair-${currentStep.board.board_index}`}
+                board={currentStep.board}
+                initialClearedIds={currentStep.board.pairs
+                  .filter((p) => answeredPairMatchIds.has(p.word_id))
+                  .map((p) => p.word_id)}
+                onAnswer={handleAnswer}
+                onMistake={handleRound2PairMatchMistake}
+                onNext={handleNext}
+              />
+            ) : currentStep.kind === 'round3_scenario' ? (
+              <Round3View
+                key={`r3-${currentStep.question.word_id}`}
+                question={currentStep.question}
+                onAnswer={handleAnswer}
+                onMistake={() => handleRound3Mistake(currentStep.question)}
+                onNext={handleNext}
+              />
+            ) : currentStep.kind === 'round4_word_tiles' ? (
+              <Round4View
+                key={`r4-${currentStep.question.word_id}`}
+                question={currentStep.question}
+                onAnswer={handleAnswer}
+                onMistake={() => handleRound4Mistake(currentStep.question)}
+                onNext={handleNext}
+              />
+            ) : null
+          ) : null}
 
-      {phase === 'mistake_review' && activeMistake && resolvedMistake ? (
-        <div className="flex flex-col gap-4">
-          <div
-            role="status"
-            className="mat-ios-glass flex flex-wrap items-center justify-between gap-2 rounded-[22px] border border-rose-200/80 bg-rose-50/70 px-4 py-3"
-          >
-            <span className="text-sm font-bold text-[#9F1239]">
-              Ôn lại lỗi sai
-            </span>
-            <span className="text-xs font-semibold text-[#E11D48] tabular-nums">
-              {`Còn ${mistakeQueue.length} câu cần trả lời đúng`}
-            </span>
-          </div>
-
-          {resolvedMistake.kind === 'mcq' ? (
-            <Round1MCQCard
-              key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
-              question={resolvedMistake.question}
-              round={5}
-              onAnswer={handleMistakeAnswer}
-              onMistake={noopMistake}
-              onNext={handleMistakeNext}
-            />
-          ) : resolvedMistake.kind === 'fill_blank' ? (
-            <Round2FillBlankView
-              key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
-              question={resolvedMistake.question}
-              round={5}
-              onAnswer={handleMistakeAnswer}
-              onMistake={noopMistake}
-              onNext={handleMistakeNext}
-            />
-          ) : resolvedMistake.kind === 'scenario' ? (
-            <Round3View
-              key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
-              question={resolvedMistake.question}
-              round={5}
-              onAnswer={handleMistakeAnswer}
-              onMistake={noopMistake}
-              onNext={handleMistakeNext}
-            />
-          ) : (
-            <Round4View
-              key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
-              question={resolvedMistake.question}
-              round={5}
-              onAnswer={handleMistakeAnswer}
-              onMistake={noopMistake}
-              onNext={handleMistakeNext}
-            />
-          )}
-        </div>
-      ) : null}
-
-      {phase === 'completing' ? (
-        <GlassCard
-          variant="hero"
-          className="flex flex-col items-center gap-4 p-6 text-center sm:p-8"
-        >
-          {completeError ? (
-            <>
-              <p role="alert" className="text-sm font-semibold text-[#E11D48]">
-                {completeError}
-              </p>
-              <button
-                type="button"
-                onClick={() => void triggerComplete()}
-                className="cta-pill spring-btn inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+          {phase === 'mistake_review' && activeMistake && resolvedMistake ? (
+            <div className="flex flex-col gap-4">
+              <div
+                role="status"
+                className="mat-ios-glass flex flex-wrap items-center justify-between gap-2 rounded-[22px] border border-rose-200/80 bg-rose-50/70 px-4 py-3"
               >
-                <RefreshIcon size={18} />
-                <span>Thử lại</span>
-              </button>
-              <button
-                type="button"
-                onClick={onExit}
-                className="mat-ios-glass spring-btn inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-full px-6 text-sm font-semibold text-[#475569] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
-              >
-                Về trang chủ
-              </button>
-            </>
-          ) : (
-            <p className="text-base font-semibold text-[#0F172A]">
-              Đang tổng kết phiên học…
-            </p>
-          )}
-        </GlassCard>
-      ) : null}
+                <span className="text-sm font-bold text-[#9F1239]">
+                  {t('sprint.mistakeReviewTitle')}
+                </span>
+                <span className="text-xs font-semibold text-[#E11D48] tabular-nums">
+                  {t('sprint.mistakeReviewRemaining', { count: mistakeQueue.length })}
+                </span>
+              </div>
 
-      {phase === 'summary' && completionSummary ? (
-        <SummaryView summary={completionSummary} onGoHome={handleSummaryGoHome} />
-      ) : null}
+              {resolvedMistake.kind === 'mcq' ? (
+                <Round1MCQCard
+                  key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
+                  question={resolvedMistake.question}
+                  round={5}
+                  onAnswer={handleMistakeAnswer}
+                  onMistake={noopMistake}
+                  onNext={handleMistakeNext}
+                />
+              ) : resolvedMistake.kind === 'fill_blank' ? (
+                <Round2FillBlankView
+                  key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
+                  question={resolvedMistake.question}
+                  round={5}
+                  onAnswer={handleMistakeAnswer}
+                  onMistake={noopMistake}
+                  onNext={handleMistakeNext}
+                />
+              ) : resolvedMistake.kind === 'scenario' ? (
+                <Round3View
+                  key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
+                  question={resolvedMistake.question}
+                  round={5}
+                  onAnswer={handleMistakeAnswer}
+                  onMistake={noopMistake}
+                  onNext={handleMistakeNext}
+                />
+              ) : (
+                <Round4View
+                  key={`mr-${activeMistake.word_id}-${activeMistake.question_type}-${activeMistake.attempt ?? 0}`}
+                  question={resolvedMistake.question}
+                  round={5}
+                  onAnswer={handleMistakeAnswer}
+                  onMistake={noopMistake}
+                  onNext={handleMistakeNext}
+                />
+              )}
+            </div>
+          ) : null}
+
+          {phase === 'completing' ? (
+            <GlassCard
+              variant="hero"
+              className="flex flex-col items-center gap-4 p-6 text-center sm:p-8"
+            >
+              {completeError ? (
+                <>
+                  <p role="alert" className="text-sm font-semibold text-[#E11D48]">
+                    {completeError}
+                  </p>
+                  <motion.button
+                    type="button"
+                    onClick={() => void triggerComplete()}
+                    whileTap={{ scale: 0.96 }}
+                    transition={SPRING_SNAPPY}
+                    className="cta-pill inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+                  >
+                    <RefreshIcon size={18} />
+                    <span>{t('common.retry')}</span>
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    onClick={onExit}
+                    whileTap={{ scale: 0.96 }}
+                    transition={SPRING_SNAPPY}
+                    className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-full px-6 text-sm font-semibold text-[#475569] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+                  >
+                    {t('common.backHome')}
+                  </motion.button>
+                </>
+              ) : (
+                <p className="text-base font-semibold text-[#0F172A]">
+                  {t('sprint.completing')}
+                </p>
+              )}
+            </GlassCard>
+          ) : null}
+
+          {phase === 'summary' && completionSummary ? (
+            <SummaryView summary={completionSummary} onGoHome={handleSummaryGoHome} />
+          ) : null}
+      </motion.div>
     </section>
   );
 }

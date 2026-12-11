@@ -29,7 +29,7 @@ func Load() Config {
 		SQLitePath:          getEnv("SQLITE_PATH", "./data/lexisprint.db"),
 		GoogleSheetsCSVURL:  os.Getenv("GOOGLE_SHEETS_CSV_URL"),
 		GoogleSheetsID:      os.Getenv("GOOGLE_SHEETS_SPREADSHEET_ID"),
-		GoogleSheetsRange:   getEnv("GOOGLE_SHEETS_RANGE", "Inbox!A2:M"),
+		GoogleSheetsRange:   getEnv("GOOGLE_SHEETS_RANGE", "Inbox!A2:N"),
 		SyncIntervalMinutes: getEnvInt("SYNC_INTERVAL_MINUTES", 60),
 		SyncOnStartup:       getEnvBool("SYNC_ON_STARTUP", true),
 	}

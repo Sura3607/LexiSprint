@@ -154,10 +154,10 @@ describe('WordBankScreen', () => {
 
     await screen.findByText('push back on');
 
-    const boxGroup = screen.getByRole('group', { name: /Lọc theo hộp/i });
+    const boxGroup = screen.getByRole('group', { name: /Lọc theo bậc trí nhớ/i });
     const categoryGroup = screen.getByRole('group', { name: /Lọc theo chủ đề/i });
 
-    const b1Chip = within(boxGroup).getByRole('button', { name: 'B1' });
+    const b1Chip = within(boxGroup).getByRole('button', { name: /1 · Chớm nhớ/i });
     expect(b1Chip.className).toContain('min-h-[48px]');
     expect(b1Chip.className).toContain('min-w-[48px]');
 
@@ -286,8 +286,8 @@ describe('WordBankScreen', () => {
 
     expect(await screen.findByText('push back on')).toBeInTheDocument();
 
-    const boxGroup = screen.getByRole('group', { name: /Lọc theo hộp/i });
-    fireEvent.click(within(boxGroup).getByRole('button', { name: 'B1' }));
+    const boxGroup = screen.getByRole('group', { name: /Lọc theo bậc trí nhớ/i });
+    fireEvent.click(within(boxGroup).getByRole('button', { name: /1 · Chớm nhớ/i }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Network down');
@@ -304,27 +304,38 @@ describe('ProgressScreen', () => {
 
   it('renders streak cards, today completion badge, B0-B5 bars, and last sync info', () => {
     const onTriggerSync = vi.fn();
+    const onInspectStage = vi.fn();
     const { container } = render(
       <ProgressScreen
-        stats={sampleStats}
+        stats={{ ...sampleStats, completed_dates: ['2026-12-10', '2026-12-09'] }}
         loading={false}
         onTriggerSync={onTriggerSync}
+        onInspectStage={onInspectStage}
       />
     );
 
-    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getAllByText('7').length).toBeGreaterThan(0);
     expect(screen.getByText('14')).toBeInTheDocument();
     expect(screen.getByText(/Đã hoàn thành hôm nay/i)).toBeInTheDocument();
 
-    for (const box of ['B0', 'B1', 'B2', 'B3', 'B4', 'B5']) {
-      expect(screen.getByText(box)).toBeInTheDocument();
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
     }
 
-    const barFills = container.querySelectorAll('div[style*="width"]');
+    const barFills = container.querySelectorAll('[data-testid^="mastery-bar-"]');
     expect(barFills).toHaveLength(6);
     for (const bar of barFills) {
       expect(bar.className).toContain('motion-reduce:transition-none');
     }
+
+    // Interactive MasteryChart: tap stage 1 column and click drill-down CTA
+    fireEvent.click(screen.getByRole('button', { name: /Chớm nhớ: 22 từ/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Xem 22 từ ở bậc này/i }));
+    expect(onInspectStage).toHaveBeenCalledWith(1);
+
+    // Interactive 7-week StreakHeatmap renders 49 day cells
+    const heatmapGrid = screen.getByRole('grid', { name: /Lịch nhiệt/i });
+    expect(within(heatmapGrid).getAllByRole('button')).toHaveLength(49);
 
     expect(screen.getByText(/success/i)).toBeInTheDocument();
     expect(screen.getByText(/2026-12-10T06:00:00\+07:00/)).toBeInTheDocument();

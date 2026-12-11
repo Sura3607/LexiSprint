@@ -1,0 +1,190 @@
+{
+  "brand": {
+    "name": "LexiSprint",
+    "subtitle": "Sprint tiếng Anh B1+–B2 · 3–5 phút mỗi ngày"
+  },
+  "common": {
+    "next": "Tiếp",
+    "backHome": "Về trang chủ",
+    "retry": "Thử lại",
+    "close": "Đóng",
+    "loading": "Đang tải...",
+    "syncSheet": "Sync Google Sheet",
+    "syncing": "Đang đồng bộ...",
+    "all": "Tất cả",
+    "days": "ngày",
+    "wordsCount": "{{count}} từ",
+    "totalWords": "Tổng {{count}} từ",
+    "recordDays": "Kỷ lục: {{count}} ngày",
+    "completedToday": "Đã hoàn thành hôm nay",
+    "notCompletedToday": "Chưa hoàn thành hôm nay",
+    "shortcuts": {
+      "choose": "Chọn",
+      "listen": "Nghe",
+      "next": "Tiếp",
+      "check": "Kiểm tra",
+      "exit": "Thoát"
+    }
+  },
+  "nav": {
+    "ariaLabel": "Điều hướng chính",
+    "today": "Hôm nay",
+    "words": "Kho từ",
+    "progress": "Tiến độ"
+  },
+  "auth": {
+    "ariaLabel": "Mở khóa ứng dụng",
+    "subtitle": "Nhập mã truy cập để tiếp tục phiên học",
+    "label": "Mã truy cập",
+    "placeholder": "Nhập passcode...",
+    "submit": "Mở khóa",
+    "emptyError": "Vui lòng nhập mã truy cập.",
+    "invalidError": "Mã truy cập không đúng hoặc đã hết hạn. Vui lòng thử lại."
+  },
+  "errors": {
+    "loadStats": "Không thể tải dữ liệu thống kê.",
+    "syncFailed": "Không thể đồng bộ Google Sheet.",
+    "startSprint": "Không thể bắt đầu phiên học.",
+    "loadWords": "Không thể tải danh sách từ.",
+    "loadMoreWords": "Không thể tải thêm danh sách từ.",
+    "saveAnswer": "Không thể lưu câu trả lời.",
+    "completeSession": "Không thể hoàn tất phiên học."
+  },
+  "audio": {
+    "listen": "Nghe",
+    "playWithRate": "{{label}} ({{rate}}x)",
+    "pronounce": "Phát âm \"{{text}}\"",
+    "playSlow": "Nghe chậm \"{{text}}\" (0.8x)",
+    "slowRate": "0.8x"
+  },
+  "note": {
+    "memoryTip": "Mẹo nhớ",
+    "explanation": "Giải thích"
+  },
+  "home": {
+    "ariaLabel": "Trang chủ hôm nay",
+    "doneToday": "Đã xong hôm nay",
+    "todaySprint": "Sprint hôm nay",
+    "newCount": "{{count}} mới",
+    "reviewCount": "{{count}} ôn",
+    "retentionCount": "{{count}} chống quên",
+    "insufficientPrefix": "Kho từ hiện có",
+    "insufficientSuffix": "từ. Cần ít nhất 4 từ để bắt đầu một sprint.",
+    "startNow": "Bắt đầu ngay",
+    "streakTitle": "Chuỗi ngày học",
+    "leitnerTitle": "Hành trình trí nhớ"
+  },
+  "stages": {
+    "s0": { "label": "Mới", "interval": "Chưa học", "desc": "Từ mới hoặc vừa nhầm, sẽ xuất hiện trong sprint tới." },
+    "s1": { "label": "Chớm nhớ", "interval": "+1 ngày", "desc": "Vừa học xong, ôn lại sau 1 ngày để củng cố." },
+    "s2": { "label": "Quen mặt", "interval": "+3 ngày", "desc": "Nhận diện khá tốt, ôn lại sau 3 ngày." },
+    "s3": { "label": "Nhớ khá", "interval": "+7 ngày", "desc": "Bắt đầu nhớ bền, ôn lại sau 1 tuần." },
+    "s4": { "label": "Vững", "interval": "+14 ngày", "desc": "Gần như thành phản xạ, ôn lại sau 2 tuần." },
+    "s5": { "label": "Thành thạo", "interval": "+30 ngày", "desc": "Đã thuộc vững, chỉ ôn chống quên sau 30 ngày." },
+    "chipFormat": "{{box}} · {{label}}",
+    "chartAria": "Biểu đồ 6 bậc trí nhớ",
+    "tapHint": "Chạm vào từng cột để xem chi tiết & lọc kho từ",
+    "percentOfTotal": "{{percent}}% kho từ",
+    "viewWordsInStage": "Xem {{count}} từ ở bậc này",
+    "emptyStage": "Chưa có từ nào ở bậc này"
+  },
+  "heatmap": {
+    "title": "Lịch luyện tập 7 tuần",
+    "ariaLabel": "Lịch nhiệt chuỗi ngày học 7 tuần gần nhất",
+    "activeDays": "{{count}} ngày đã học",
+    "today": "Hôm nay",
+    "completed": "Đã hoàn thành Sprint",
+    "missed": "Chưa học",
+    "less": "Nghỉ",
+    "more": "Đã học",
+    "weekdays": ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+  },
+  "wordBank": {
+    "ariaLabel": "Kho từ",
+    "badge": "Kho từ",
+    "title": "Kho từ vựng",
+    "filterBoxTitle": "Bậc trí nhớ",
+    "filterBoxAria": "Lọc theo bậc trí nhớ",
+    "filterCategoryTitle": "Chủ đề",
+    "filterCategoryAria": "Lọc theo chủ đề",
+    "loading": "Đang tải danh sách từ...",
+    "emptyTitle": "Chưa có từ vựng nào phù hợp bộ lọc.",
+    "emptyHint": "Thử chọn bộ lọc khác hoặc nhấn Sync Google Sheet để cập nhật kho từ.",
+    "showingCount": "Hiển thị {{shown}}/{{total}} từ",
+    "loadMore": "Tải thêm",
+    "loadingMore": "Đang tải thêm..."
+  },
+  "progress": {
+    "ariaLabel": "Tiến độ",
+    "badge": "Tiến độ",
+    "title": "Tiến độ học tập",
+    "currentStreak": "Chuỗi ngày hiện tại",
+    "longestStreak": "Kỷ lục dài nhất",
+    "leitnerTitle": "Hành trình trí nhớ (6 bậc)",
+    "syncTitle": "Đồng bộ Google Sheet",
+    "syncDesc": "Cập nhật 1 chiều danh sách từ vựng từ Google Sheet vào kho cục bộ.",
+    "lastStatus": "Trạng thái gần nhất",
+    "lastTime": "Thời điểm",
+    "inserted": "Thêm mới:",
+    "updated": "Cập nhật:",
+    "skipped": "Bỏ qua:",
+    "noSyncYet": "Chưa có lần đồng bộ nào được ghi nhận."
+  },
+  "sprint": {
+    "ariaLabel": "Phiên học Sprint",
+    "exitAria": "Thoát sprint",
+    "mistakesCount": "{{count}} lỗi",
+    "mistakeReviewTitle": "Ôn lại lỗi sai",
+    "mistakeReviewRemaining": "Còn {{count}} câu cần trả lời đúng",
+    "completing": "Đang tổng kết phiên học…"
+  },
+  "round1": {
+    "newWordBadge": "Từ mới · {{index}}/{{total}}",
+    "mcqBadge": "Vòng 1 · Nhận diện EN → VI",
+    "mcqReviewBadge": "Ôn lại · Nhận diện EN → VI",
+    "retentionBadge": "Chống quên"
+  },
+  "round2": {
+    "fillBadge": "Vòng 2 · Điền từ vào chỗ trống",
+    "fillReviewBadge": "Ôn lại · Điền từ vào chỗ trống",
+    "meaningHint": "Gợi ý nghĩa",
+    "pairBadge": "Vòng 2 · Ghép cặp nhanh",
+    "pairCounter": "{{cleared}}/{{total}} cặp",
+    "pairInstruction": "Chạm 1 từ tiếng Anh và 1 nghĩa tiếng Việt tương ứng để ghép cặp.",
+    "colEnAria": "Cột tiếng Anh",
+    "colViAria": "Cột tiếng Việt"
+  },
+  "round3": {
+    "badge": "Vòng 3 · Tình huống thực tế",
+    "reviewBadge": "Ôn lại · Tình huống thực tế",
+    "defaultContext": "Daily",
+    "correctFeedback": "Chính xác! Diễn đạt tự nhiên cho ngữ cảnh này.",
+    "wrongFeedback": "Chưa tự nhiên lắm — xem đáp án đúng được tô xanh."
+  },
+  "round4": {
+    "badge": "Vòng 4 · Sắp xếp câu",
+    "reviewBadge": "Ôn lại · Sắp xếp câu",
+    "promptLabel": "Diễn đạt lại sang tiếng Anh",
+    "listenHint": "Nghe gợi ý",
+    "trayAria": "Khay câu trả lời",
+    "trayPlaceholder": "Chạm các thẻ từ bên dưới theo đúng thứ tự để ghép câu.",
+    "bankAria": "Ngân hàng từ",
+    "correctFeedback": "Chính xác! Câu hoàn chỉnh tự nhiên.",
+    "wrongFeedbackTitle": "Chưa đúng thứ tự. Đáp án chuẩn:",
+    "checkSentence": "Kiểm tra câu"
+  },
+  "summary": {
+    "badge": "Hoàn thành Sprint",
+    "title": "Tổng kết phiên học",
+    "score": "Điểm",
+    "accuracy": "Chính xác",
+    "duration": "Thời gian",
+    "streak": "Chuỗi ngày học",
+    "streakValue": "{{count}} ngày",
+    "leitnerUpdates": "Tiến độ lên bậc trí nhớ",
+    "nextReview": "Ôn lại: {{date}}",
+    "stageUp": "Lên bậc!",
+    "stageDown": "Ôn lại từ đầu",
+    "stageSame": "Giữ nguyên"
+  }
+}

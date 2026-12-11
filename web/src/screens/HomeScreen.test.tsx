@@ -54,8 +54,8 @@ describe('HomeScreen & NavChrome', () => {
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText(/14/)).toBeInTheDocument();
 
-    for (const box of ['B0', 'B1', 'B2', 'B3', 'B4', 'B5']) {
-      expect(screen.getByText(box)).toBeInTheDocument();
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
     }
 
     const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
@@ -171,7 +171,7 @@ describe('HomeScreen & NavChrome', () => {
     const spinIcon = container.querySelector('svg.animate-spin');
     expect(spinIcon?.getAttribute('class')).toContain('motion-reduce:animate-none');
 
-    const barFills = container.querySelectorAll('div[style*="width"]');
+    const barFills = container.querySelectorAll('[data-testid^="mastery-bar-"]');
     expect(barFills.length).toBe(6);
     for (const bar of barFills) {
       expect(bar.className).toContain('motion-reduce:transition-none');

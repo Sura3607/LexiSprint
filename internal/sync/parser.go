@@ -27,6 +27,7 @@ const (
 	colScenarioOptions
 	colWordTiles
 	colNoteVI
+	colUpdatedAt
 )
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
@@ -126,8 +127,9 @@ func ParseCSV(r io.Reader) ([]db.Word, int, error) {
 			ExampleVI:    cell(rec, colExampleVI),
 			ScenarioJSON: scenarioJSON,
 			TilesJSON:    tilesJSON,
-			NoteVI:       noteVI,
-			SheetRowNum:  rowNum,
+			NoteVI:         noteVI,
+			SheetRowNum:    rowNum,
+			SheetUpdatedAt: cell(rec, colUpdatedAt),
 		})
 	}
 

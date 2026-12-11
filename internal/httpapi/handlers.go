@@ -124,11 +124,17 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	completedDates := summary.CompletedDates
+	if completedDates == nil {
+		completedDates = []string{}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"local_date":       todayLocal,
 		"current_streak":   currentStreak,
 		"longest_streak":   longestStreak,
 		"completed_today":  summary.CompletedToday,
+		"completed_dates":  completedDates,
 		"due_counts":       summary.DueCounts,
 		"box_distribution": boxDist,
 		"last_sync":        lastSync,
