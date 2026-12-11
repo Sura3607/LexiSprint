@@ -294,6 +294,75 @@ describe('WordBankScreen', () => {
     expect(screen.queryByText('push back on')).not.toBeInTheDocument();
     expect(screen.queryByText('trade-off')).not.toBeInTheDocument();
   });
+
+  it('renders a 2-column grid on desktop and a vertical stack on mobile/tablet', async () => {
+    const listWordsFn = vi.fn().mockResolvedValue(makeListResponse(sampleWords));
+
+    const { rerender } = render(
+      <WordBankScreen
+        deviceMode="desktop"
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(await screen.findByText('push back on')).toBeInTheDocument();
+    const section = screen.getByRole('region', { name: /Kho từ/i });
+    expect(section.className).toContain('max-w-[1040px]');
+
+    const desktopList = screen.getByRole('list');
+    expect(desktopList.className).toContain('grid-cols-2');
+    expect(desktopList.className).not.toContain('flex-col');
+
+    rerender(
+      <WordBankScreen
+        deviceMode="tablet"
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(section.className).toContain('max-w-[920px]');
+    expect(screen.getByRole('list').className).toContain('flex-col');
+
+    rerender(
+      <WordBankScreen
+        deviceMode="mobile"
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(section.className).not.toContain('max-w-[1040px]');
+    expect(section.className).not.toContain('max-w-[920px]');
+    const mobileList = screen.getByRole('list');
+    expect(mobileList.className).toContain('flex-col');
+    expect(mobileList.className).not.toContain('grid-cols-2');
+  });
+
+  it('honors initialBox by pre-selecting the stage chip and filtering initial fetch', async () => {
+    const listWordsFn = vi.fn().mockResolvedValue(makeListResponse([sampleWords[0]]));
+
+    render(
+      <WordBankScreen
+        initialBox={1}
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    await waitFor(() => {
+      expect(listWordsFn).toHaveBeenCalledWith({
+        box: 1,
+        category: '',
+        limit: 100,
+      });
+    });
+
+    const boxGroup = screen.getByRole('group', { name: /Lọc theo bậc trí nhớ/i });
+    const b1Chip = within(boxGroup).getByRole('button', { name: /1 · Chớm nhớ/i });
+    expect(b1Chip).toHaveAttribute('aria-pressed', 'true');
+  });
 });
 
 describe('ProgressScreen', () => {
@@ -383,5 +452,52 @@ describe('ProgressScreen', () => {
     expect(screen.getByText('Google Sheets timeout')).toBeInTheDocument();
     const spinSvg = document.querySelector('svg.animate-spin');
     expect(spinSvg?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('renders MasteryChart and StreakHeatmap side-by-side on desktop/tablet and stacked on mobile', () => {
+    const { rerender } = render(
+      <ProgressScreen
+        deviceMode="desktop"
+        stats={{ ...sampleStats, completed_dates: ['2026-12-10'] }}
+        loading={false}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    const section = screen.getByRole('region', { name: /Tiến độ/i });
+    expect(section.className).toContain('max-w-[1040px]');
+
+    const chartsGrid = screen.getByTestId('progress-charts-grid');
+    expect(chartsGrid.className).toContain('grid-cols-2');
+    expect(chartsGrid.className).not.toContain('flex-col');
+    expect(within(chartsGrid).getByText(/Hành trình trí nhớ/i)).toBeInTheDocument();
+    expect(within(chartsGrid).getByText(/Lịch luyện tập 7 tuần/i)).toBeInTheDocument();
+
+    rerender(
+      <ProgressScreen
+        deviceMode="tablet"
+        stats={{ ...sampleStats, completed_dates: ['2026-12-10'] }}
+        loading={false}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    expect(section.className).toContain('max-w-[920px]');
+    expect(screen.getByTestId('progress-charts-grid').className).toContain('grid-cols-2');
+
+    rerender(
+      <ProgressScreen
+        deviceMode="mobile"
+        stats={{ ...sampleStats, completed_dates: ['2026-12-10'] }}
+        loading={false}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    expect(section.className).not.toContain('max-w-[1040px]');
+    expect(section.className).not.toContain('max-w-[920px]');
+    const mobileCharts = screen.getByTestId('progress-charts-grid');
+    expect(mobileCharts.className).toContain('flex-col');
+    expect(mobileCharts.className).not.toContain('grid-cols-2');
   });
 });

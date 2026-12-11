@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import '../i18n';
+import { useDeviceMode, type DeviceMode } from '../hooks/useDeviceMode';
 import type { StatsSummary } from '../lib/api';
 import { cn } from '../lib/cn';
 import { SPRING_SNAPPY } from '../lib/motion';
@@ -21,7 +22,14 @@ export interface ProgressScreenProps {
   error?: string | null;
   onTriggerSync: () => Promise<void> | void;
   onInspectStage?: (box: number) => void;
+  deviceMode?: DeviceMode;
 }
+
+const SECTION_MAX_WIDTH: Record<DeviceMode, string> = {
+  mobile: '',
+  tablet: 'max-w-[920px]',
+  desktop: 'max-w-[1040px]',
+};
 
 export function ProgressScreen({
   stats,
@@ -30,8 +38,11 @@ export function ProgressScreen({
   error = null,
   onTriggerSync,
   onInspectStage,
+  deviceMode,
 }: ProgressScreenProps) {
   const { t } = useTranslation();
+  const detectedMode = useDeviceMode();
+  const mode = deviceMode ?? detectedMode;
 
   const currentStreak = stats?.current_streak ?? 0;
   const longestStreak = stats?.longest_streak ?? 0;
@@ -42,7 +53,7 @@ export function ProgressScreen({
   return (
     <section
       aria-label={t('progress.ariaLabel')}
-      className="mx-auto flex w-full max-w-[880px] flex-col gap-5"
+      className={cn('mx-auto flex w-full flex-col gap-5', SECTION_MAX_WIDTH[mode])}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -119,30 +130,39 @@ export function ProgressScreen({
         </GlassCard>
       </div>
 
-      <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#0F172A]">
-            {t('progress.leitnerTitle')}
-          </h2>
-          <span className="text-xs font-semibold text-[#64748B] tabular-nums">
-            {t('common.totalWords', { count: totalWords })}
-          </span>
-        </div>
+      <div
+        data-testid="progress-charts-grid"
+        className={
+          mode === 'desktop' || mode === 'tablet'
+            ? 'grid grid-cols-2 items-stretch gap-5'
+            : 'flex flex-col gap-4'
+        }
+      >
+        <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[#0F172A]">
+              {t('progress.leitnerTitle')}
+            </h2>
+            <span className="text-xs font-semibold text-[#64748B] tabular-nums">
+              {t('common.totalWords', { count: totalWords })}
+            </span>
+          </div>
 
-        <MasteryChart
-          distribution={stats?.box_distribution}
-          totalWords={totalWords}
-          onInspectStage={onInspectStage}
-        />
-      </GlassCard>
+          <MasteryChart
+            distribution={stats?.box_distribution}
+            totalWords={totalWords}
+            onInspectStage={onInspectStage}
+          />
+        </GlassCard>
 
-      <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
-        <h2 className="text-base font-bold text-[#0F172A]">{t('heatmap.title')}</h2>
-        <StreakHeatmap
-          completedDates={stats?.completed_dates}
-          localDate={stats?.local_date}
-        />
-      </GlassCard>
+        <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
+          <h2 className="text-base font-bold text-[#0F172A]">{t('heatmap.title')}</h2>
+          <StreakHeatmap
+            completedDates={stats?.completed_dates}
+            localDate={stats?.local_date}
+          />
+        </GlassCard>
+      </div>
 
       <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

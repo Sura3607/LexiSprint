@@ -6,6 +6,7 @@ import { AudioButton } from '../components/AudioButton';
 import { GlassCard } from '../components/GlassCard';
 import { BookIcon, RefreshIcon } from '../components/Icons';
 import { NoteDrawer } from '../components/NoteDrawer';
+import { useDeviceMode, type DeviceMode } from '../hooks/useDeviceMode';
 import { listWords, type WordItem } from '../lib/api';
 import { cn } from '../lib/cn';
 import { getMemoryStage, MEMORY_STAGES } from '../lib/memoryStages';
@@ -18,7 +19,14 @@ export interface WordBankScreenProps {
   syncError?: string | null;
   onTriggerSync: () => Promise<void> | void;
   listWordsFn?: typeof listWords;
+  deviceMode?: DeviceMode;
 }
+
+const SECTION_MAX_WIDTH: Record<DeviceMode, string> = {
+  mobile: '',
+  tablet: 'max-w-[920px]',
+  desktop: 'max-w-[1040px]',
+};
 
 const CATEGORY_FILTERS: Array<{ labelKey?: 'common.all'; label?: string; value: string }> = [
   { labelKey: 'common.all', value: '' },
@@ -35,8 +43,11 @@ export function WordBankScreen({
   syncError = null,
   onTriggerSync,
   listWordsFn = listWords,
+  deviceMode,
 }: WordBankScreenProps) {
   const { t } = useTranslation();
+  const detectedMode = useDeviceMode();
+  const mode = deviceMode ?? detectedMode;
   const [selectedBox, setSelectedBox] = useState<number | undefined>(initialBox);
 
   useEffect(() => {
@@ -130,7 +141,7 @@ export function WordBankScreen({
   return (
     <section
       aria-label={t('wordBank.ariaLabel')}
-      className="mx-auto flex w-full max-w-[880px] flex-col gap-5"
+      className={cn('mx-auto flex w-full flex-col gap-5', SECTION_MAX_WIDTH[mode])}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -281,7 +292,13 @@ export function WordBankScreen({
           <p className="text-xs text-[#64748B]">{t('wordBank.emptyHint')}</p>
         </GlassCard>
       ) : (
-        <ul className="flex flex-col gap-3.5">
+        <ul
+          className={
+            mode === 'desktop'
+              ? 'grid grid-cols-2 items-start gap-4'
+              : 'flex flex-col gap-3.5'
+          }
+        >
           {words.map((word) => (
             <li key={word.id}>
               <GlassCard variant="secondary" className="flex flex-col gap-3.5 p-5 sm:p-6">
