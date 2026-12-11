@@ -527,3 +527,72 @@ func TestBuildSessionPayload_InvalidScenarioAndTilesFallback(t *testing.T) {
 		t.Errorf("blankSentence() = %q, want word-boundary match on 'in'", blanked)
 	}
 }
+
+func TestSelectPool_RetentionFallbackWithFullNonMasteredPool(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	today := "2026-12-11"
+
+	var all []WordItem
+	// 3 new words (IDs 1..3)
+	for i := int64(1); i <= 3; i++ {
+		all = append(all, makeTestWord(i, "n", "workplace", "verb", "m", "Ex.", 0, today, "", 0))
+	}
+	// 7 due unmastered words (IDs 4..10) -> non-mastered alone = 10, enough to fill pool without touching mastered backfill
+	for i := int64(4); i <= 10; i++ {
+		all = append(all, makeTestWord(i, "u", "workplace", "verb", "m", "Ex.", 1, today, "2026-12-10", int(11-i)))
+	}
+	// 2 non-due mastered words: ID 11 reviewed 8 days ago, ID 12 reviewed 10 days ago (higher ID, older review)
+	all = append(all,
+		makeTestWord(11, "r11", "daily", "noun", "m11", "Ex.", 4, "2026-12-20", "2026-12-03T10:00:00+07:00", 0),
+		makeTestWord(12, "r12", "daily", "noun", "m12", "Ex.", 4, "2026-12-21", "2026-12-01 09:30:00", 0),
+	)
+
+	got, err := SelectPool(all, today, rng)
+	if err != nil {
+		t.Fatalf("SelectPool() error: %v", err)
+	}
+	total := len(got.NewWords) + len(got.UnmasteredWords) + len(got.RetentionWords)
+	if total != 10 {
+		t.Fatalf("total pool size = %d, want 10", total)
+	}
+	if len(got.RetentionWords) != 1 || got.RetentionWords[0].ID != 12 {
+		t.Fatalf("RetentionWords = %+v, want single fallback word ID 12 (oldest reviewed)", got.RetentionWords)
+	}
+}
+
+func TestBlankSentence_UnicodeByteExpansionSafe(t *testing.T) {
+	tests := []struct {
+		name     string
+		sentence string
+		term     string
+		want     string
+	}{
+		{
+			name:     "turkish capital I with dot above before target",
+			sentence: "İ a",
+			term:     "a",
+			want:     "İ _____",
+		},
+		{
+			name:     "multi-byte unicode prefix and case-insensitive phrase",
+			sentence: "İstanbul teams Push Back On scope.",
+			term:     "push back on",
+			want:     "İstanbul teams _____ scope.",
+		},
+		{
+			name:     "multi-byte substring fallback without panic",
+			sentence: "İ café!",
+			term:     "café",
+			want:     "İ _____!",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := blankSentence(tc.sentence, tc.term)
+			if got != tc.want {
+				t.Errorf("blankSentence(%q, %q) = %q, want %q", tc.sentence, tc.term, got, tc.want)
+			}
+		})
+	}
+}

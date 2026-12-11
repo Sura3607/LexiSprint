@@ -686,37 +686,48 @@ func replaceFirstCaseInsensitive(s, target, repl string) (string, bool) {
 	if t == "" {
 		return s, false
 	}
-	lowerS := strings.ToLower(s)
-	lowerT := strings.ToLower(t)
+
+	targetRunes := []rune(t)
+	n := len(targetRunes)
+	if n == 0 {
+		return s, false
+	}
+
+	sRunes := make([]rune, 0, len(s))
+	byteOffsets := make([]int, 0, len(s)+1)
+	for byteIdx, r := range s {
+		sRunes = append(sRunes, r)
+		byteOffsets = append(byteOffsets, byteIdx)
+	}
+	byteOffsets = append(byteOffsets, len(s))
+
+	if n > len(sRunes) {
+		return s, false
+	}
 
 	// Prefer a whole-word/phrase boundary match first, then fall back to substring match.
 	firstSub := -1
-	offset := 0
-	for offset <= len(lowerS)-len(lowerT) {
-		rel := strings.Index(lowerS[offset:], lowerT)
-		if rel < 0 {
-			break
+	for i := 0; i <= len(sRunes)-n; i++ {
+		if !strings.EqualFold(string(sRunes[i:i+n]), t) {
+			continue
 		}
-		idx := offset + rel
 		if firstSub < 0 {
-			firstSub = idx
+			firstSub = i
 		}
-		leftOK := idx == 0 || !isWordByte(s[idx-1])
-		rightPos := idx + len(t)
-		rightOK := rightPos == len(s) || !isWordByte(s[rightPos])
+		leftOK := i == 0 || !isWordRune(sRunes[i-1])
+		rightOK := i+n == len(sRunes) || !isWordRune(sRunes[i+n])
 		if leftOK && rightOK {
-			return s[:idx] + repl + s[rightPos:], true
+			return s[:byteOffsets[i]] + repl + s[byteOffsets[i+n]:], true
 		}
-		offset = idx + 1
 	}
 	if firstSub >= 0 {
-		return s[:firstSub] + repl + s[firstSub+len(t):], true
+		return s[:byteOffsets[firstSub]] + repl + s[byteOffsets[firstSub+n]:], true
 	}
 	return s, false
 }
 
-func isWordByte(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 func ensureRNG(rng *rand.Rand) *rand.Rand {
