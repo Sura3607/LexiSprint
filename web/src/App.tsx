@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { GlassCard } from './components/GlassCard';
-import { BookIcon, ChartIcon } from './components/Icons';
 import { NavChrome, type NavTab } from './components/NavChrome';
 import {
   getStatsSummary,
@@ -10,13 +8,16 @@ import {
   type StatsSummary,
 } from './lib/api';
 import { HomeScreen } from './screens/HomeScreen';
+import { ProgressScreen } from './screens/ProgressScreen';
 import { SprintScreen } from './screens/SprintScreen';
+import { WordBankScreen } from './screens/WordBankScreen';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('today');
   const [stats, setStats] = useState<StatsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
   const [startingSprint, setStartingSprint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSession, setActiveSession] = useState<SessionStartResponse | null>(
@@ -56,6 +57,7 @@ export function App() {
     setError(null);
     try {
       await triggerSync();
+      setSyncVersion((prev) => prev + 1);
       await loadStats();
     } catch (err) {
       setError(
@@ -118,33 +120,21 @@ export function App() {
             )}
 
             {activeTab === 'words' && (
-              <GlassCard variant="hero" className="p-6 sm:p-8">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/75 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF]">
-                  <BookIcon size={15} />
-                  <span>Kho từ</span>
-                </div>
-                <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#0F172A]">
-                  LexiSprint · Kho từ
-                </h1>
-                <p className="mt-2 text-sm text-[#475569]">
-                  Danh sách từ vựng theo hộp Leitner B0–B5 và bộ lọc tìm kiếm sẽ được kích hoạt tại đây.
-                </p>
-              </GlassCard>
+              <WordBankScreen
+                syncing={syncing}
+                syncVersion={syncVersion}
+                onTriggerSync={handleTriggerSync}
+              />
             )}
 
             {activeTab === 'progress' && (
-              <GlassCard variant="hero" className="p-6 sm:p-8">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/75 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF]">
-                  <ChartIcon size={15} />
-                  <span>Tiến độ</span>
-                </div>
-                <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#0F172A]">
-                  LexiSprint · Tiến độ
-                </h1>
-                <p className="mt-2 text-sm text-[#475569]">
-                  Thống kê chi tiết chuỗi ngày học và phân bố hộp Leitner sẽ được mở rộng tại đây.
-                </p>
-              </GlassCard>
+              <ProgressScreen
+                stats={stats}
+                loading={loading}
+                syncing={syncing}
+                error={error}
+                onTriggerSync={handleTriggerSync}
+              />
             )}
           </>
         )}
