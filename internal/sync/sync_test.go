@@ -163,14 +163,36 @@ func TestParseCSV_ValidAndMalformedRows(t *testing.T) {
 			wantTiles:    true,
 		},
 		{
-			name: "scenario with 4+ options keeps first 4 non-empty options",
+			name: "scenario with 4+ options keeps first 4 options",
 			csv: "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en,example_vi,scenario_context,scenario_prompt,scenario_options,word_tiles,note_vi\n" +
-				"ramp up,,,B1+,workplace,tăng tốc làm quen,Ramp up quickly.,Làm quen nhanh.,Onboarding,How to start?,opt1| |opt2|opt3|opt4|opt5,,note\n",
+				"ramp up,,,B1+,Workplace,tăng tốc làm quen,Ramp up quickly.,Làm quen nhanh.,Onboarding,How to start?,opt1|opt2|opt3|opt4|opt5,,note\n",
 			wantCount:    1,
 			wantSkipped:  0,
 			wantCEFR:     "B1+",
 			wantCategory: "workplace",
 			wantScenario: true,
+			wantTiles:    false,
+		},
+		{
+			name: "scenario with blank leading option drops scenario_json",
+			csv: "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en,example_vi,scenario_context,scenario_prompt,scenario_options,word_tiles,note_vi\n" +
+				"ramp up,,,B1+,workplace,tăng tốc làm quen,Ramp up quickly.,Làm quen nhanh.,Onboarding,How to start?,|wrong1|wrong2|wrong3|wrong4,,note\n",
+			wantCount:    1,
+			wantSkipped:  0,
+			wantCEFR:     "B1+",
+			wantCategory: "workplace",
+			wantScenario: false,
+			wantTiles:    false,
+		},
+		{
+			name: "scenario with blank slot in first 4 options drops scenario_json",
+			csv: "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en,example_vi,scenario_context,scenario_prompt,scenario_options,word_tiles,note_vi\n" +
+				"ramp up,,,B1+,workplace,tăng tốc làm quen,Ramp up quickly.,Làm quen nhanh.,Onboarding,How to start?,opt1| |opt2|opt3|opt4,,note\n",
+			wantCount:    1,
+			wantSkipped:  0,
+			wantCEFR:     "B1+",
+			wantCategory: "workplace",
+			wantScenario: false,
 			wantTiles:    false,
 		},
 		{
@@ -433,5 +455,32 @@ func TestCSVSource_FetchCSV_Errors(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "secret123") {
 		t.Fatalf("error leaked secret query param: %v", err)
+	}
+}
+
+func TestNewWorker_InvalidTimezoneFallsBackToDefault(t *testing.T) {
+	store := openTestStore(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		_, _ = io.WriteString(w, "term,phonetic,part_of_speech,cefr_level,category,meaning_vi,example_en\nalign,,,,workplace,đồng bộ,Align on goals.\n")
+	}))
+	defer srv.Close()
+
+	// 2026-12-10T20:00:00Z is 2026-12-10 in UTC, but 2026-12-11T03:00:00+07:00 in Asia/Ho_Chi_Minh.
+	fixedNow := func() time.Time {
+		return time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC)
+	}
+
+	worker := NewWorker(store, &CSVSource{URL: srv.URL}, "Invalid/Timezone", fixedNow, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if _, err := worker.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce() error = %v", err)
+	}
+
+	words, total, err := store.ListWords(context.Background(), db.WordFilter{Query: "align"})
+	if err != nil || total != 1 {
+		t.Fatalf("ListWords() total=%d err=%v", total, err)
+	}
+	if words[0].SRS.NextReviewAt != "2026-12-11" {
+		t.Fatalf("NextReviewAt = %q, want %q (Asia/Ho_Chi_Minh fallback)", words[0].SRS.NextReviewAt, "2026-12-11")
 	}
 }

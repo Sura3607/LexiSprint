@@ -93,7 +93,7 @@ func ParseCSV(r io.Reader) ([]db.Word, int, error) {
 		if cefrLevel == "" {
 			cefrLevel = "B2"
 		}
-		category := cell(rec, colCategory)
+		category := strings.ToLower(cell(rec, colCategory))
 		if category == "" {
 			category = "general"
 		}
@@ -165,17 +165,25 @@ func splitPipeTrimmed(raw string) []string {
 }
 
 func buildScenarioJSON(contextBadge, prompt, rawOptions, explanation string) (string, error) {
-	if prompt == "" {
+	if prompt == "" || rawOptions == "" {
 		return "", nil
 	}
-	opts := splitPipeTrimmed(rawOptions)
-	if len(opts) < 4 {
+	parts := strings.Split(rawOptions, "|")
+	if len(parts) < 4 {
 		return "", nil
+	}
+	opts := make([]string, 4)
+	for i := 0; i < 4; i++ {
+		trimmed := strings.TrimSpace(parts[i])
+		if trimmed == "" {
+			return "", nil
+		}
+		opts[i] = trimmed
 	}
 	b, err := json.Marshal(Scenario{
 		Context:     contextBadge,
 		Prompt:      prompt,
-		Options:     opts[:4],
+		Options:     opts,
 		AnswerIndex: 0,
 		Explanation: explanation,
 	})

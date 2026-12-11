@@ -225,6 +225,75 @@ describe('WordBankScreen', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Google Sheets sync is not configured');
   });
+
+  it('supports load-more pagination with deduplication when words.length < total', async () => {
+    const listWordsFn = vi
+      .fn()
+      .mockResolvedValueOnce({
+        words: [sampleWords[0]],
+        total: 2,
+        limit: 100,
+        offset: 0,
+      })
+      .mockResolvedValueOnce({
+        words: [sampleWords[0], sampleWords[1]],
+        total: 2,
+        limit: 100,
+        offset: 1,
+      });
+
+    render(
+      <WordBankScreen
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(await screen.findByText('push back on')).toBeInTheDocument();
+    expect(screen.getByText('Hiển thị 1/2 từ')).toBeInTheDocument();
+
+    const loadMoreBtn = screen.getByRole('button', { name: /Tải thêm/i });
+    expect(loadMoreBtn.className).toContain('min-h-[48px]');
+
+    fireEvent.click(loadMoreBtn);
+
+    await waitFor(() => {
+      expect(listWordsFn).toHaveBeenLastCalledWith({
+        box: undefined,
+        category: '',
+        limit: 100,
+        offset: 1,
+      });
+    });
+
+    expect(await screen.findByText('trade-off')).toBeInTheDocument();
+    expect(screen.getAllByText('push back on')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Tải thêm/i })).not.toBeInTheDocument();
+  });
+
+  it('clears stale rows when a filter fetch fails', async () => {
+    const listWordsFn = vi
+      .fn()
+      .mockResolvedValueOnce(makeListResponse(sampleWords))
+      .mockRejectedValueOnce(new Error('Network down'));
+
+    render(
+      <WordBankScreen
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(await screen.findByText('push back on')).toBeInTheDocument();
+
+    const boxGroup = screen.getByRole('group', { name: /Lọc theo hộp/i });
+    fireEvent.click(within(boxGroup).getByRole('button', { name: 'B1' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Network down');
+    expect(screen.queryByText('push back on')).not.toBeInTheDocument();
+    expect(screen.queryByText('trade-off')).not.toBeInTheDocument();
+  });
 });
 
 describe('ProgressScreen', () => {
@@ -303,21 +372,5 @@ describe('ProgressScreen', () => {
     expect(screen.getByText('Google Sheets timeout')).toBeInTheDocument();
     const spinSvg = document.querySelector('svg.animate-spin');
     expect(spinSvg?.getAttribute('class')).toContain('motion-reduce:animate-none');
-  });
-
-  it('displays syncError in a role="alert" banner when sync fails', async () => {
-    const listWordsFn = vi.fn().mockResolvedValue(makeListResponse(sampleWords));
-
-    render(
-      <WordBankScreen
-        syncError="Google Sheets sync is not configured"
-        onTriggerSync={vi.fn()}
-        listWordsFn={listWordsFn}
-      />
-    );
-
-    expect(await screen.findByText('push back on')).toBeInTheDocument();
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Google Sheets sync is not configured');
   });
 });

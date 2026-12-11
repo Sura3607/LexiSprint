@@ -202,10 +202,56 @@ export class ApiError extends Error {
   }
 }
 
+const AUTH_TOKEN_STORAGE_KEY = 'lexisprint_auth_token';
+
+export function getStoredAuthToken(): string {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return '';
+    }
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredAuthToken(token: string): void {
+  const trimmed = token.trim();
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+    if (trimmed === '') {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, trimmed);
+  } catch {
+    // Ignore storage errors (e.g. Safari private browsing or restricted sandbox).
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 async function requestJSON<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (!headers.has('Authorization')) {
+    const token = getStoredAuthToken();
+    if (token !== '') {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
   }
 
   const res = await fetch(path, {

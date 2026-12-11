@@ -1,0 +1,199 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import {
+  clearStoredAuthToken,
+  getStoredAuthToken,
+  setStoredAuthToken,
+  type StatsSummary,
+} from './lib/api';
+
+const sampleStats: StatsSummary = {
+  local_date: '2026-12-11',
+  current_streak: 4,
+  longest_streak: 10,
+  completed_today: false,
+  due_counts: {
+    new: 3,
+    unmastered: 5,
+    retention_check: 2,
+    total_words: 40,
+  },
+  box_distribution: {
+    '0': 10,
+    '1': 10,
+    '2': 8,
+    '3': 6,
+    '4': 4,
+    '5': 2,
+  },
+  last_sync: null,
+};
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+describe('App auth unlock flow & sync error stats refresh', () => {
+  afterEach(() => {
+    cleanup();
+    clearStoredAuthToken();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders passcode unlock card and clears invalid stored token on 401', async () => {
+    setStoredAuthToken('stale-bad-token');
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer stale-bad-token');
+      return jsonResponse(401, {
+        error: { code: 'UNAUTHORIZED', message: 'missing or invalid authentication token' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    const unlockBtn = await screen.findByRole('button', { name: /Mở khóa/i });
+    expect(unlockBtn.className).toContain('min-h-[52px]');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('LexiSprint');
+    expect(screen.getByLabelText(/Mã truy cập/i)).toHaveAttribute('type', 'password');
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(getStoredAuthToken()).toBe('');
+  });
+
+  it('saves entered passcode, sends Authorization: Bearer header, and loads Home', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const headers = new Headers(init?.headers);
+      const auth = headers.get('Authorization');
+
+      if (url === '/api/stats/summary') {
+        if (auth === 'Bearer my-secret-passcode') {
+          return jsonResponse(200, sampleStats);
+        }
+        return jsonResponse(401, {
+          error: { code: 'UNAUTHORIZED', message: 'missing or invalid authentication token' },
+        });
+      }
+      return jsonResponse(404, { error: { code: 'NOT_FOUND', message: 'not found' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    const input = await screen.findByLabelText(/Mã truy cập/i);
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '  my-secret-passcode  ' } });
+    fireEvent.click(screen.getByRole('button', { name: /Mở khóa/i }));
+
+    expect(await screen.findByText('10 từ')).toBeInTheDocument();
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+    expect(getStoredAuthToken()).toBe('my-secret-passcode');
+
+    const authorizedCalls = fetchMock.mock.calls.filter(([, init]) => {
+      const h = new Headers(init?.headers);
+      return h.get('Authorization') === 'Bearer my-secret-passcode';
+    });
+    expect(authorizedCalls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('handles 401 returned during handleStartSprint or handleTriggerSync outside sprint', async () => {
+    setStoredAuthToken('good-token');
+    let rejectWith401 = false;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/stats/summary') {
+        return jsonResponse(200, sampleStats);
+      }
+      if (url === '/api/session/start' && rejectWith401) {
+        return jsonResponse(401, {
+          error: { code: 'UNAUTHORIZED', message: 'missing or invalid authentication token' },
+        });
+      }
+      return jsonResponse(404, {});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    const startBtn = await screen.findByRole('button', { name: /Bắt đầu ngay/i });
+
+    rejectWith401 = true;
+    fireEvent.click(startBtn);
+
+    expect(await screen.findByRole('button', { name: /Mở khóa/i })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    expect(getStoredAuthToken()).toBe('');
+  });
+
+  it('refreshes stats last_sync after a failed non-401 manual sync while keeping error banner', async () => {
+    let statsCall = 0;
+    const failedSyncStats: StatsSummary = {
+      ...sampleStats,
+      last_sync: {
+        status: 'failed',
+        finished_at: '2026-12-11T05:10:00+07:00',
+        rows_inserted: 0,
+        rows_updated: 0,
+        rows_skipped: 0,
+        error_message: 'Google Sheets upstream 500',
+      },
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/stats/summary') {
+        statsCall++;
+        return jsonResponse(200, statsCall === 1 ? sampleStats : failedSyncStats);
+      }
+      if (url === '/api/sync/trigger') {
+        return jsonResponse(502, {
+          error: { code: 'SYNC_FAILED', message: 'Google Sheets upstream 500' },
+        });
+      }
+      return jsonResponse(404, {});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByText('10 từ');
+
+    fireEvent.click(screen.getByRole('button', { name: /Tiến độ/i }));
+    expect(screen.getByText(/Chưa có lần đồng bộ nào/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Sync Google Sheet/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/failed/i)).toBeInTheDocument();
+    });
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts.some((el) => el.textContent?.includes('Google Sheets upstream 500'))).toBe(true);
+  });
+
+  it('handles throwing localStorage gracefully without crashing', () => {
+    const storageSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+    const removeSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('Blocked', 'SecurityError');
+    });
+
+    expect(getStoredAuthToken()).toBe('');
+    expect(() => setStoredAuthToken('secret')).not.toThrow();
+    expect(() => clearStoredAuthToken()).not.toThrow();
+    expect(storageSpy).toHaveBeenCalled();
+    expect(setSpy).toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalled();
+  });
+});

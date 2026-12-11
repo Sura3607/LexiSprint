@@ -163,7 +163,7 @@ func (s *Store) ListWords(ctx context.Context, f WordFilter) ([]WordWithSRS, int
 		args = append(args, *f.Box)
 	}
 	if cat := strings.TrimSpace(f.Category); cat != "" {
-		where = append(where, "w.category = ?")
+		where = append(where, "LOWER(w.category) = LOWER(?)")
 		args = append(args, cat)
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {

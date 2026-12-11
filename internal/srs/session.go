@@ -670,18 +670,30 @@ func blankSentence(sentence, term string) string {
 	if trimmed == "" {
 		return "_____"
 	}
-	if replaced, ok := replaceFirstCaseInsensitive(trimmed, term, "_____"); ok {
+	if replaced, ok := replaceFirstCaseInsensitive(trimmed, term, "_____", true); ok {
 		return replaced
 	}
-	if fields := strings.Fields(term); len(fields) > 0 {
-		if replaced, ok := replaceFirstCaseInsensitive(trimmed, fields[0], "_____"); ok {
+	if fields := strings.Fields(term); len(fields) > 0 && isSafeFallbackToken(fields[0]) {
+		if replaced, ok := replaceFirstCaseInsensitive(trimmed, fields[0], "_____", false); ok {
 			return replaced
 		}
 	}
 	return trimmed + " (_____)"
 }
 
-func replaceFirstCaseInsensitive(s, target, repl string) (string, bool) {
+func isSafeFallbackToken(token string) bool {
+	if len([]rune(token)) < 4 {
+		return false
+	}
+	switch strings.ToLower(token) {
+	case "that", "this", "with", "from", "into", "over", "have", "will":
+		return false
+	default:
+		return true
+	}
+}
+
+func replaceFirstCaseInsensitive(s, target, repl string, allowSubstring bool) (string, bool) {
 	t := strings.TrimSpace(target)
 	if t == "" {
 		return s, false
@@ -705,7 +717,7 @@ func replaceFirstCaseInsensitive(s, target, repl string) (string, bool) {
 		return s, false
 	}
 
-	// Prefer a whole-word/phrase boundary match first, then fall back to substring match.
+	// Prefer a whole-word/phrase boundary match first, then optionally fall back to substring match.
 	firstSub := -1
 	for i := 0; i <= len(sRunes)-n; i++ {
 		if !strings.EqualFold(string(sRunes[i:i+n]), t) {
@@ -720,7 +732,7 @@ func replaceFirstCaseInsensitive(s, target, repl string) (string, bool) {
 			return s[:byteOffsets[i]] + repl + s[byteOffsets[i+n]:], true
 		}
 	}
-	if firstSub >= 0 {
+	if allowSubstring && firstSub >= 0 {
 		return s[:byteOffsets[firstSub]] + repl + s[byteOffsets[firstSub+n]:], true
 	}
 	return s, false

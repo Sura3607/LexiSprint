@@ -160,6 +160,10 @@ func TestListWords_FiltersAndPagination(t *testing.T) {
 			word: Word{SourceKey: "touch base", Term: "touch base", Category: "daily", MeaningVI: "liên hệ trao đổi nhanh", ExampleEN: "Let's touch base tomorrow."},
 			box:  2,
 		},
+		{
+			word: Word{SourceKey: "align on", Term: "align on", Category: "Workplace", MeaningVI: "thống nhất về", ExampleEN: "Let's align on the plan."},
+			box:  0,
+		},
 	}
 
 	for _, item := range seed {
@@ -186,8 +190,8 @@ func TestListWords_FiltersAndPagination(t *testing.T) {
 		{
 			name:      "all words default limit",
 			filter:    WordFilter{},
-			wantTotal: 5,
-			wantTerms: []string{"push back on", "iron out", "bottleneck", "refactor", "touch base"},
+			wantTotal: 6,
+			wantTerms: []string{"push back on", "iron out", "bottleneck", "refactor", "touch base", "align on"},
 		},
 		{
 			name:      "filter by box=1",
@@ -196,10 +200,16 @@ func TestListWords_FiltersAndPagination(t *testing.T) {
 			wantTerms: []string{"iron out", "bottleneck"},
 		},
 		{
-			name:      "filter by category=workplace",
+			name:      "filter by category=workplace case-insensitive",
 			filter:    WordFilter{Category: "workplace"},
-			wantTotal: 2,
-			wantTerms: []string{"push back on", "iron out"},
+			wantTotal: 3,
+			wantTerms: []string{"push back on", "iron out", "align on"},
+		},
+		{
+			name:      "filter by category=WORKPLACE case-insensitive",
+			filter:    WordFilter{Category: "WORKPLACE"},
+			wantTotal: 3,
+			wantTerms: []string{"push back on", "iron out", "align on"},
 		},
 		{
 			name:      "query case-insensitive on term",
@@ -216,13 +226,13 @@ func TestListWords_FiltersAndPagination(t *testing.T) {
 		{
 			name:      "combined box and category",
 			filter:    WordFilter{Box: &box0, Category: "workplace"},
-			wantTotal: 1,
-			wantTerms: []string{"push back on"},
+			wantTotal: 2,
+			wantTerms: []string{"push back on", "align on"},
 		},
 		{
 			name:      "pagination limit and offset preserves total",
 			filter:    WordFilter{Limit: 2, Offset: 2},
-			wantTotal: 5,
+			wantTotal: 6,
 			wantTerms: []string{"bottleneck", "refactor"},
 		},
 	}
@@ -246,13 +256,13 @@ func TestListWords_FiltersAndPagination(t *testing.T) {
 		})
 	}
 
-	// ListAllWordsWithSRS returns all 5 rows
+	// ListAllWordsWithSRS returns all 6 rows
 	all, err := store.ListAllWordsWithSRS(ctx)
 	if err != nil {
 		t.Fatalf("ListAllWordsWithSRS failed: %v", err)
 	}
-	if len(all) != 5 {
-		t.Fatalf("expected 5 words from ListAllWordsWithSRS, got %d", len(all))
+	if len(all) != 6 {
+		t.Fatalf("expected 6 words from ListAllWordsWithSRS, got %d", len(all))
 	}
 }
 

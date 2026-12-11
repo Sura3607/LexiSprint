@@ -224,10 +224,14 @@ func TestAuthMiddleware(t *testing.T) {
 		Now:       fixedClock(2026, 12, 10, 9),
 	})
 
-	t.Run("health is always public", func(t *testing.T) {
+	t.Run("health is always public for GET and HEAD", func(t *testing.T) {
 		rec := doJSONRequest(t, router, http.MethodGet, "/api/health", nil, nil)
 		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", rec.Code)
+			t.Fatalf("GET /api/health status = %d, want 200", rec.Code)
+		}
+		headRec := doJSONRequest(t, router, http.MethodHead, "/api/health", nil, nil)
+		if headRec.Code != http.StatusOK {
+			t.Fatalf("HEAD /api/health status = %d, want 200", headRec.Code)
 		}
 	})
 

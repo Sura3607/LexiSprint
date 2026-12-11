@@ -8,7 +8,7 @@ import (
 
 const authCookieName = "lexisprint_token"
 
-// AuthMiddleware protects all /api/* routes (except GET /api/health) when token is non-empty.
+// AuthMiddleware protects all /api/* routes (except GET/HEAD /api/health) when token is non-empty.
 // Accepted credentials are Authorization: Bearer <token> or the lexisprint_token cookie.
 func AuthMiddleware(token string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -21,7 +21,7 @@ func AuthMiddleware(token string) func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if r.Method == http.MethodGet && r.URL.Path == "/api/health" {
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/api/health" {
 				next.ServeHTTP(w, r)
 				return
 			}

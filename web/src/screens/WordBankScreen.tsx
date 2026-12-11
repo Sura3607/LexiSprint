@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioButton } from '../components/AudioButton';
 import { GlassCard } from '../components/GlassCard';
 import { BookIcon, RefreshIcon } from '../components/Icons';
@@ -43,11 +43,15 @@ export function WordBankScreen({
   const [words, setWords] = useState<WordItem[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const filterGenRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const gen = ++filterGenRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
 
     Promise.resolve(
@@ -58,22 +62,24 @@ export function WordBankScreen({
       })
     )
       .then((res) => {
-        if (cancelled) {
+        if (cancelled || gen !== filterGenRef.current) {
           return;
         }
         setWords(res.words ?? []);
         setTotal(res.total ?? 0);
       })
       .catch((err) => {
-        if (cancelled) {
+        if (cancelled || gen !== filterGenRef.current) {
           return;
         }
+        setWords([]);
+        setTotal(0);
         setError(
           err instanceof Error ? err.message : 'Không thể tải danh sách từ.'
         );
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!cancelled && gen === filterGenRef.current) {
           setLoading(false);
         }
       });
@@ -82,6 +88,43 @@ export function WordBankScreen({
       cancelled = true;
     };
   }, [listWordsFn, selectedBox, selectedCategory, syncVersion]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loading || loadingMore || words.length >= total) {
+      return;
+    }
+    const gen = filterGenRef.current;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const res = await listWordsFn({
+        box: selectedBox,
+        category: selectedCategory,
+        limit: 100,
+        offset: words.length,
+      });
+      if (gen !== filterGenRef.current) {
+        return;
+      }
+      const incoming = res.words ?? [];
+      setWords((prev) => {
+        const seen = new Set(prev.map((w) => w.id));
+        return [...prev, ...incoming.filter((w) => !seen.has(w.id))];
+      });
+      setTotal(res.total ?? total);
+    } catch (err) {
+      if (gen !== filterGenRef.current) {
+        return;
+      }
+      setError(
+        err instanceof Error ? err.message : 'Không thể tải thêm danh sách từ.'
+      );
+    } finally {
+      if (gen === filterGenRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  }, [listWordsFn, loading, loadingMore, selectedBox, selectedCategory, total, words.length]);
 
   const activeError = error ?? syncError;
 
@@ -256,6 +299,22 @@ export function WordBankScreen({
           ))}
         </ul>
       )}
+
+      {!loading && words.length > 0 && words.length < total ? (
+        <div className="flex flex-col items-center gap-2.5 pt-1">
+          <p className="text-xs font-medium text-[#475569] tabular-nums">
+            {`Hiển thị ${words.length}/${total} từ`}
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleLoadMore()}
+            disabled={loadingMore}
+            className="mat-ios-glass spring-btn inline-flex min-h-[48px] min-w-[48px] cursor-pointer items-center justify-center rounded-full px-6 text-sm font-semibold text-[#007AFF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loadingMore ? 'Đang tải thêm...' : 'Tải thêm'}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

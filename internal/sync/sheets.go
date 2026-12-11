@@ -126,11 +126,16 @@ func loadLocation(tz string, logger *slog.Logger) *time.Location {
 		tz = defaultTimezone
 	}
 	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		logger.Warn("invalid timezone; falling back to UTC", "timezone", tz, "error", err)
-		return time.UTC
+	if err == nil {
+		return loc
 	}
-	return loc
+	if logger != nil {
+		logger.Warn("invalid timezone; falling back to default", "timezone", tz, "fallback", defaultTimezone, "error", err)
+	}
+	if fb, fbErr := time.LoadLocation(defaultTimezone); fbErr == nil {
+		return fb
+	}
+	return time.UTC
 }
 
 // RunOnce executes a single serialized 1-way sync pass and records an audit entry in sync_runs.

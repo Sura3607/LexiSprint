@@ -596,3 +596,52 @@ func TestBlankSentence_UnicodeByteExpansionSafe(t *testing.T) {
 		})
 	}
 }
+
+func TestBlankSentence_FallbackSafety(t *testing.T) {
+	tests := []struct {
+		name     string
+		sentence string
+		term     string
+		want     string
+	}{
+		{
+			name:     "short first token 'in' does not blank standalone 'in' or 'informed'",
+			sentence: "Stay in touch so everyone feels informed.",
+			term:     "in the loop",
+			want:     "Stay in touch so everyone feels informed. (_____)",
+		},
+		{
+			name:     "short first token 'a' does not blank article",
+			sentence: "There is a useful guideline for sizing.",
+			term:     "a rule of thumb",
+			want:     "There is a useful guideline for sizing. (_____)",
+		},
+		{
+			name:     "inflected 'pushed' is not mid-word blanked when term 'push back on' is absent",
+			sentence: "He pushed back on the scope.",
+			term:     "push back on",
+			want:     "He pushed back on the scope. (_____)",
+		},
+		{
+			name:     "stopword first token 'with' is not blanked",
+			sentence: "She finished the sprint with confidence.",
+			term:     "with flying colors",
+			want:     "She finished the sprint with confidence. (_____)",
+		},
+		{
+			name:     "safe 4+ rune non-stopword first token matches on whole-word boundary",
+			sentence: "He will push through the blocker.",
+			term:     "push back on",
+			want:     "He will _____ through the blocker.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := blankSentence(tc.sentence, tc.term)
+			if got != tc.want {
+				t.Errorf("blankSentence(%q, %q) = %q, want %q", tc.sentence, tc.term, got, tc.want)
+			}
+		})
+	}
+}

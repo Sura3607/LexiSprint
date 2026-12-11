@@ -123,6 +123,7 @@
   }
 
   .animate-eq-bar {
+    transform-box: fill-box;
     transform-origin: center bottom;
     animation: eq-bar 680ms ease-in-out infinite;
   }
