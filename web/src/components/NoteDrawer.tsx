@@ -24,7 +24,7 @@ export function NoteDrawer({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
-        className="spring-btn mat-ios-glass inline-flex min-h-[48px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-[#475569] hover:bg-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+        className="spring-btn mat-ios-glass inline-flex min-h-[48px] items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-[#475569] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
       >
         <LightbulbIcon size={17} className="text-[#007AFF]" />
         <span>Mẹo nhớ</span>

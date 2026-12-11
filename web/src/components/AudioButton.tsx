@@ -19,12 +19,18 @@ export function AudioButton({
 }: AudioButtonProps) {
   const [activeRate, setActiveRate] = useState<1.0 | 0.8 | null>(null);
   const mountedRef = useRef(true);
+  const playIdRef = useRef(0);
+  const isSpeakingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      stop();
+      if (isSpeakingRef.current) {
+        playIdRef.current += 1;
+        isSpeakingRef.current = false;
+        stop();
+      }
     };
   }, []);
 
@@ -34,27 +40,35 @@ export function AudioButton({
     }
 
     if (activeRate === targetRate) {
+      playIdRef.current += 1;
+      isSpeakingRef.current = false;
       stop();
       setActiveRate(null);
       return;
     }
 
+    const playId = ++playIdRef.current;
+    isSpeakingRef.current = true;
     setActiveRate(targetRate);
+
     const started = speak(text, {
       rate: targetRate,
       onStart: () => {
-        if (mountedRef.current) {
+        if (mountedRef.current && playIdRef.current === playId) {
+          isSpeakingRef.current = true;
           setActiveRate(targetRate);
         }
       },
       onEnd: () => {
-        if (mountedRef.current) {
+        if (mountedRef.current && playIdRef.current === playId) {
+          isSpeakingRef.current = false;
           setActiveRate(null);
         }
       },
     });
 
-    if (!started && mountedRef.current) {
+    if (!started && mountedRef.current && playIdRef.current === playId) {
+      isSpeakingRef.current = false;
       setActiveRate(null);
     }
   };
@@ -69,7 +83,7 @@ export function AudioButton({
         onClick={() => handlePlay(rate)}
         aria-label={label ? `${label} (${rate}x)` : `Phát âm "${text}"`}
         aria-pressed={isPrimarySpeaking}
-        className={`spring-btn mat-ios-glass inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold text-[#007AFF] hover:bg-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] ${
+        className={`spring-btn mat-ios-glass inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold text-[#007AFF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] ${
           isPrimarySpeaking ? 'ring-2 ring-[#007AFF]/35' : ''
         }`.trim()}
       >
@@ -87,7 +101,7 @@ export function AudioButton({
           onClick={() => handlePlay(0.8)}
           aria-label={`Nghe chậm "${text}" (0.8x)`}
           aria-pressed={isSlowSpeaking}
-          className={`spring-btn mat-ios-glass inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums text-[#475569] hover:bg-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] ${
+          className={`spring-btn mat-ios-glass inline-flex min-h-[48px] min-w-[48px] items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums text-[#475569] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] ${
             isSlowSpeaking ? 'text-[#007AFF] ring-2 ring-[#007AFF]/35' : ''
           }`.trim()}
         >
