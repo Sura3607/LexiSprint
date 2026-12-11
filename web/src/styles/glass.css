@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --breakpoint-desktop: 75rem;
+}
+
 :root {
   --color-primary: #007AFF;
   --color-primary-light: #38BDF8;

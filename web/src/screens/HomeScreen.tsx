@@ -113,7 +113,7 @@ export function HomeScreen({
                   strokeDasharray={RING_CIRCUMFERENCE}
                   strokeDashoffset={strokeDashoffset}
                   transform="rotate(-90 66 66)"
-                  className="transition-[stroke-dashoffset] duration-500 ease-out"
+                  className="transition-[stroke-dashoffset] duration-500 ease-out motion-reduce:transition-none"
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -162,7 +162,10 @@ export function HomeScreen({
                   disabled={syncing}
                   className="mat-ios-glass spring-btn inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold text-[#007AFF] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <RefreshIcon size={16} className={syncing ? 'animate-spin' : ''} />
+                  <RefreshIcon
+                    size={16}
+                    className={syncing ? 'animate-spin motion-reduce:animate-none' : ''}
+                  />
                   <span>{syncing ? 'Đang đồng bộ...' : 'Sync Google Sheet'}</span>
                 </button>
               </div>
@@ -238,7 +241,7 @@ export function HomeScreen({
                     </span>
                     <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-white/75">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#007AFF] transition-all duration-300"
+                        className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] to-[#007AFF] transition-all duration-300 motion-reduce:transition-none"
                         style={{ width: `${widthPercent}%` }}
                       />
                     </div>

@@ -146,5 +146,35 @@ describe('HomeScreen & NavChrome', () => {
 
     fireEvent.click(progressBtn);
     expect(onSelect).toHaveBeenCalledWith('progress');
+
+    expect(nav.className).toContain('desktop:top-5');
+    expect(nav.className).not.toContain('1200px');
+  });
+
+  it('honors prefers-reduced-motion on progress ring, Leitner bars, and sync spinner', () => {
+    const { container } = render(
+      <HomeScreen
+        stats={{
+          ...sampleStats,
+          due_counts: { ...sampleStats.due_counts, total_words: 2 },
+        }}
+        loading={false}
+        syncing={true}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    const animatedCircle = container.querySelector('circle[stroke-dashoffset]');
+    expect(animatedCircle?.getAttribute('class')).toContain('motion-reduce:transition-none');
+
+    const spinIcon = container.querySelector('svg.animate-spin');
+    expect(spinIcon?.getAttribute('class')).toContain('motion-reduce:animate-none');
+
+    const barFills = container.querySelectorAll('div[style*="width"]');
+    expect(barFills.length).toBe(6);
+    for (const bar of barFills) {
+      expect(bar.className).toContain('motion-reduce:transition-none');
+    }
   });
 });

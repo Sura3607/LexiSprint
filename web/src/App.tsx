@@ -65,7 +65,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="sky-shell min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-28 sm:px-6 md:pl-[96px] md:pr-6 md:pb-8 min-[1200px]:pl-6 min-[1200px]:pt-24">
+    <div className="sky-shell min-h-dvh px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-28 sm:px-6 md:pl-[96px] md:pr-6 md:pb-8 desktop:pl-6 desktop:pt-24">
       <div className="sky-orb sky-orb-primary" aria-hidden="true" />
       <div className="sky-orb sky-orb-aqua" aria-hidden="true" />
 
