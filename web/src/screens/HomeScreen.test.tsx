@@ -202,4 +202,110 @@ describe('HomeScreen & NavChrome', () => {
       expect(bar.className).toContain('motion-reduce:transition-none');
     }
   });
+
+  it('renders desktop Bento Grid with 4-round stepper, estimated time, MasteryChart, and 4-week StreakHeatmap', () => {
+    const onStartSprint = vi.fn();
+    const onInspectStage = vi.fn();
+    const statsWithDates: StatsSummary = {
+      ...sampleStats,
+      completed_dates: ['2026-12-08', '2026-12-09', '2026-12-10'],
+    };
+
+    const { container } = render(
+      <HomeScreen
+        stats={statsWithDates}
+        loading={false}
+        onStartSprint={onStartSprint}
+        onTriggerSync={vi.fn()}
+        onInspectStage={onInspectStage}
+        deviceMode="desktop"
+      />
+    );
+
+    const desktopRoot = screen.getByTestId('home-desktop-layout');
+    expect(desktopRoot).toBeInTheDocument();
+    expect(desktopRoot.className).toContain('max-w-[1040px]');
+
+    for (const step of ['Nhận diện', 'Điền từ', 'Tình huống', 'Ghép câu']) {
+      expect(screen.getByText(step)).toBeInTheDocument();
+    }
+    expect(screen.getByText('~3–5 phút')).toBeInTheDocument();
+    expect(screen.getByText('4 tuần gần nhất')).toBeInTheDocument();
+
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+
+    const heatmapGrid = screen.getByRole('grid', {
+      name: /Lịch nhiệt chuỗi ngày học/i,
+    });
+    const dayButtons = heatmapGrid.querySelectorAll('button');
+    expect(dayButtons).toHaveLength(28);
+
+    // Non-compact MasteryChart on desktop uses h-[104px]
+    expect(container.querySelector('.h-\\[104px\\]')).toBeInTheDocument();
+
+    const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
+    expect(startBtn).toBeEnabled();
+    expect(startBtn.className).toContain('min-h-[52px]');
+    fireEvent.click(startBtn);
+    expect(onStartSprint).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders mobile compact vertical stack without heatmap', () => {
+    const { container } = render(
+      <HomeScreen
+        stats={sampleStats}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="mobile"
+      />
+    );
+
+    expect(screen.getByTestId('home-mobile-layout')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Bắt đầu ngay/i })).toBeEnabled();
+    expect(screen.getByText('Chuỗi ngày học')).toBeInTheDocument();
+    for (const stage of ['Mới', 'Chớm nhớ', 'Quen mặt', 'Nhớ khá', 'Vững', 'Thành thạo']) {
+      expect(screen.getAllByText(stage).length).toBeGreaterThan(0);
+    }
+    expect(container.querySelector('.h-\\[76px\\]')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).not.toBeInTheDocument();
+  });
+
+  it('renders tablet balanced layout with disabled CTA and clickable Sync when total_words < 4', () => {
+    const onStartSprint = vi.fn();
+    const onTriggerSync = vi.fn();
+
+    render(
+      <HomeScreen
+        stats={{
+          ...sampleStats,
+          due_counts: {
+            new: 2,
+            unmastered: 0,
+            retention_check: 0,
+            total_words: 2,
+          },
+        }}
+        loading={false}
+        onStartSprint={onStartSprint}
+        onTriggerSync={onTriggerSync}
+        deviceMode="tablet"
+      />
+    );
+
+    const tabletRoot = screen.getByTestId('home-tablet-layout');
+    expect(tabletRoot).toBeInTheDocument();
+    expect(tabletRoot.className).toContain('max-w-[920px]');
+
+    const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
+    expect(startBtn).toBeDisabled();
+
+    const syncBtn = screen.getByRole('button', { name: /Sync Google Sheet/i });
+    expect(syncBtn.className).toContain('min-h-[48px]');
+    fireEvent.click(syncBtn);
+    expect(onTriggerSync).toHaveBeenCalledTimes(1);
+    expect(onStartSprint).not.toHaveBeenCalled();
+  });
 });

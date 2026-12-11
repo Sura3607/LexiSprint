@@ -72,7 +72,10 @@
     "insufficientSuffix": "từ. Cần ít nhất 4 từ để bắt đầu một sprint.",
     "startNow": "Bắt đầu ngay",
     "streakTitle": "Chuỗi ngày học",
-    "leitnerTitle": "Hành trình trí nhớ"
+    "leitnerTitle": "Hành trình trí nhớ",
+    "sprintSteps": ["Nhận diện", "Điền từ", "Tình huống", "Ghép câu"],
+    "estimatedTime": "~3–5 phút",
+    "recentActivity": "4 tuần gần nhất"
   },
   "stages": {
     "s0": { "label": "Mới", "interval": "Chưa học", "desc": "Từ mới hoặc vừa nhầm, sẽ xuất hiện trong sprint tới." },
