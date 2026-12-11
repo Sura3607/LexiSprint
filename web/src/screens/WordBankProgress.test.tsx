@@ -209,6 +209,22 @@ describe('WordBankScreen', () => {
     const spinSvg = document.querySelector('svg.animate-spin');
     expect(spinSvg?.getAttribute('class')).toContain('motion-reduce:animate-none');
   });
+
+  it('displays syncError in a role="alert" banner when sync fails', async () => {
+    const listWordsFn = vi.fn().mockResolvedValue(makeListResponse(sampleWords));
+
+    render(
+      <WordBankScreen
+        syncError="Google Sheets sync is not configured"
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(await screen.findByText('push back on')).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Google Sheets sync is not configured');
+  });
 });
 
 describe('ProgressScreen', () => {
@@ -287,5 +303,21 @@ describe('ProgressScreen', () => {
     expect(screen.getByText('Google Sheets timeout')).toBeInTheDocument();
     const spinSvg = document.querySelector('svg.animate-spin');
     expect(spinSvg?.getAttribute('class')).toContain('motion-reduce:animate-none');
+  });
+
+  it('displays syncError in a role="alert" banner when sync fails', async () => {
+    const listWordsFn = vi.fn().mockResolvedValue(makeListResponse(sampleWords));
+
+    render(
+      <WordBankScreen
+        syncError="Google Sheets sync is not configured"
+        onTriggerSync={vi.fn()}
+        listWordsFn={listWordsFn}
+      />
+    );
+
+    expect(await screen.findByText('push back on')).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Google Sheets sync is not configured');
   });
 });

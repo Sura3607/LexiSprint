@@ -421,10 +421,11 @@ test.describe('LexiSprint 3-Device Full Sprint E2E', () => {
     await page.getByRole('button', { name: 'thương lượng lại phạm vi' }).click();
     await page.getByRole('button', { name: 'Tiếp', exact: true }).click();
 
-    expect(recordedAnswers.some((a) => a.round === 5 && a.is_correct === true)).toBe(true);
-
     // 5. Sprint Summary & Go Home
     await expect(page.getByText('Tổng kết phiên học')).toBeVisible();
+    await expect
+      .poll(() => recordedAnswers.some((a) => a.round === 5 && a.is_correct === true))
+      .toBe(true);
     expect(completeCalls).toBe(1);
     await expect(page.getByText('145')).toBeVisible();
     await expect(page.getByText('90%')).toBeVisible();
@@ -457,8 +458,15 @@ test.describe('LexiSprint 3-Device Full Sprint E2E', () => {
     }
     const syncBtn = page.getByRole('button', { name: /Sync Google Sheet/i });
     await expect(syncBtn).toBeVisible();
-    await syncBtn.click();
+    await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes('/api/sync/trigger') && res.request().method() === 'POST'
+      ),
+      syncBtn.click(),
+    ]);
     expect(syncCalls).toBe(1);
+    await expect(syncBtn).toBeEnabled();
 
     await assertNoHorizontalOverflow(page);
     expect(pageErrors).toEqual([]);

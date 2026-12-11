@@ -8,6 +8,7 @@ import { listWords, type WordItem } from '../lib/api';
 export interface WordBankScreenProps {
   syncing?: boolean;
   syncVersion?: number;
+  syncError?: string | null;
   onTriggerSync: () => Promise<void> | void;
   listWordsFn?: typeof listWords;
 }
@@ -33,6 +34,7 @@ const CATEGORY_FILTERS: Array<{ label: string; value: string }> = [
 export function WordBankScreen({
   syncing = false,
   syncVersion = 0,
+  syncError = null,
   onTriggerSync,
   listWordsFn = listWords,
 }: WordBankScreenProps) {
@@ -80,6 +82,8 @@ export function WordBankScreen({
       cancelled = true;
     };
   }, [listWordsFn, selectedBox, selectedCategory, syncVersion]);
+
+  const activeError = error ?? syncError;
 
   return (
     <section aria-label="Kho từ" className="mx-auto flex w-full max-w-[880px] flex-col gap-5">
@@ -175,12 +179,12 @@ export function WordBankScreen({
         </div>
       </GlassCard>
 
-      {error ? (
+      {activeError ? (
         <div
           role="alert"
           className="rounded-2xl border border-rose-200/90 bg-rose-50/85 px-4 py-3 text-sm font-medium text-[#E11D48]"
         >
-          {error}
+          {activeError}
         </div>
       ) : null}
 

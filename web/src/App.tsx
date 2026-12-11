@@ -123,6 +123,7 @@ export function App() {
               <WordBankScreen
                 syncing={syncing}
                 syncVersion={syncVersion}
+                syncError={error}
                 onTriggerSync={handleTriggerSync}
               />
             )}
