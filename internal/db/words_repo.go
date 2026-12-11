@@ -1,0 +1,304 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const wordWithSRSSelectColumns = `
+	w.id, w.source_key, w.term, w.phonetic, w.part_of_speech, w.cefr_level, w.category,
+	w.meaning_vi, w.example_en, w.example_vi, w.scenario_json, w.tiles_json, w.note_vi,
+	COALESCE(w.sheet_row_num, 0), w.created_at, w.updated_at,
+	s.word_id, s.box, s.next_review_at, COALESCE(s.last_reviewed_at, ''),
+	s.correct_count, s.mistake_count, s.updated_at`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanWordWithSRS(sc rowScanner) (WordWithSRS, error) {
+	var item WordWithSRS
+	err := sc.Scan(
+		&item.ID, &item.SourceKey, &item.Term, &item.Phonetic, &item.PartOfSpeech, &item.CEFRLevel, &item.Category,
+		&item.MeaningVI, &item.ExampleEN, &item.ExampleVI, &item.ScenarioJSON, &item.TilesJSON, &item.NoteVI,
+		&item.SheetRowNum, &item.CreatedAt, &item.UpdatedAt,
+		&item.SRS.WordID, &item.SRS.Box, &item.SRS.NextReviewAt, &item.SRS.LastReviewedAt,
+		&item.SRS.CorrectCount, &item.SRS.MistakeCount, &item.SRS.UpdatedAt,
+	)
+	return item, err
+}
+
+func normalizeWordDefaults(w Word) Word {
+	if w.CEFRLevel == "" {
+		w.CEFRLevel = "B2"
+	}
+	if w.Category == "" {
+		w.Category = "general"
+	}
+	return w
+}
+
+func wordMetadataEqual(a, b Word) bool {
+	return a.Term == b.Term &&
+		a.Phonetic == b.Phonetic &&
+		a.PartOfSpeech == b.PartOfSpeech &&
+		a.CEFRLevel == b.CEFRLevel &&
+		a.Category == b.Category &&
+		a.MeaningVI == b.MeaningVI &&
+		a.ExampleEN == b.ExampleEN &&
+		a.ExampleVI == b.ExampleVI &&
+		a.ScenarioJSON == b.ScenarioJSON &&
+		a.TilesJSON == b.TilesJSON &&
+		a.NoteVI == b.NoteVI &&
+		a.SheetRowNum == b.SheetRowNum
+}
+
+// UpsertWord inserts a new word + initial SRS state (box=0, next_review_at=todayLocal)
+// or updates metadata of an existing word by source_key without mutating srs_state.
+func (s *Store) UpsertWord(ctx context.Context, w Word, todayLocal string) (wordID int64, outcome UpsertOutcome, err error) {
+	if strings.TrimSpace(w.SourceKey) == "" {
+		return 0, "", errors.New("db: upsert word: empty source_key")
+	}
+	w = normalizeWordDefaults(w)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, "", fmt.Errorf("db: upsert word begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existing Word
+	err = tx.QueryRowContext(ctx, `
+		SELECT id, term, phonetic, part_of_speech, cefr_level, category,
+		       meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi,
+		       COALESCE(sheet_row_num, 0)
+		FROM words
+		WHERE source_key = ?`, w.SourceKey).Scan(
+		&existing.ID, &existing.Term, &existing.Phonetic, &existing.PartOfSpeech, &existing.CEFRLevel, &existing.Category,
+		&existing.MeaningVI, &existing.ExampleEN, &existing.ExampleVI, &existing.ScenarioJSON, &existing.TilesJSON, &existing.NoteVI,
+		&existing.SheetRowNum,
+	)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		if strings.TrimSpace(todayLocal) == "" {
+			return 0, "", errors.New("db: upsert word: empty todayLocal for new word")
+		}
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO words (
+				source_key, term, phonetic, part_of_speech, cefr_level, category,
+				meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi, sheet_row_num
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0))`,
+			w.SourceKey, w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
+			w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI, w.SheetRowNum,
+		)
+		if err != nil {
+			return 0, "", fmt.Errorf("db: insert word: %w", err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return 0, "", fmt.Errorf("db: insert word last id: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO srs_state (word_id, box, next_review_at)
+			VALUES (?, 0, ?)`, id, todayLocal,
+		); err != nil {
+			return 0, "", fmt.Errorf("db: insert initial srs_state: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, "", fmt.Errorf("db: commit word insert: %w", err)
+		}
+		return id, UpsertInserted, nil
+	}
+	if err != nil {
+		return 0, "", fmt.Errorf("db: query existing word: %w", err)
+	}
+
+	if wordMetadataEqual(existing, w) {
+		return existing.ID, UpsertUnchanged, nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE words
+		SET term = ?, phonetic = ?, part_of_speech = ?, cefr_level = ?, category = ?,
+		    meaning_vi = ?, example_en = ?, example_vi = ?, scenario_json = ?, tiles_json = ?, note_vi = ?,
+		    sheet_row_num = NULLIF(?, 0), updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`,
+		w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
+		w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI,
+		w.SheetRowNum, existing.ID,
+	); err != nil {
+		return 0, "", fmt.Errorf("db: update word: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, "", fmt.Errorf("db: commit word update: %w", err)
+	}
+	return existing.ID, UpsertUpdated, nil
+}
+
+// GetWordByID returns a single word joined with its SRS state, or sql.ErrNoRows if missing.
+func (s *Store) GetWordByID(ctx context.Context, id int64) (*WordWithSRS, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT `+wordWithSRSSelectColumns+`
+		FROM words w
+		JOIN srs_state s ON s.word_id = w.id
+		WHERE w.id = ?`, id,
+	)
+	item, err := scanWordWithSRS(row)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// ListWords returns paginated words matching f and the total matching row count before pagination.
+func (s *Store) ListWords(ctx context.Context, f WordFilter) ([]WordWithSRS, int, error) {
+	where := []string{"1=1"}
+	var args []any
+
+	if f.Box != nil {
+		where = append(where, "s.box = ?")
+		args = append(args, *f.Box)
+	}
+	if cat := strings.TrimSpace(f.Category); cat != "" {
+		where = append(where, "LOWER(w.category) = LOWER(?)")
+		args = append(args, cat)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		pattern := escapeLikePattern(q)
+		where = append(where, `(LOWER(w.term) LIKE ? ESCAPE '\' OR LOWER(w.meaning_vi) LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern)
+	}
+
+	whereClause := strings.Join(where, " AND ")
+
+	var total int
+	countQuery := `SELECT COUNT(*) FROM words w JOIN srs_state s ON s.word_id = w.id WHERE ` + whereClause
+	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("db: count words: %w", err)
+	}
+
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	listQuery := `SELECT ` + wordWithSRSSelectColumns + `
+		FROM words w
+		JOIN srs_state s ON s.word_id = w.id
+		WHERE ` + whereClause + `
+		ORDER BY w.id ASC
+		LIMIT ? OFFSET ?`
+	listArgs := append(append([]any{}, args...), limit, offset)
+
+	items, err := s.queryWordsWithSRS(ctx, listQuery, listArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// ListAllWordsWithSRS returns every word joined with its SRS state, ordered by word ID.
+func (s *Store) ListAllWordsWithSRS(ctx context.Context) ([]WordWithSRS, error) {
+	return s.queryWordsWithSRS(ctx,
+		`SELECT `+wordWithSRSSelectColumns+`
+		FROM words w
+		JOIN srs_state s ON s.word_id = w.id
+		ORDER BY w.id ASC`,
+	)
+}
+
+func (s *Store) queryWordsWithSRS(ctx context.Context, query string, args ...any) ([]WordWithSRS, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("db: query words: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]WordWithSRS, 0)
+	for rows.Next() {
+		item, err := scanWordWithSRS(rows)
+		if err != nil {
+			return nil, fmt.Errorf("db: scan word row: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: iterate word rows: %w", err)
+	}
+	return items, nil
+}
+
+// GetStatsSummary computes due counts, box distribution, daily completion, completed dates, and last sync status.
+func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSummary, error) {
+	summary := StatsSummary{
+		BoxDistribution: map[int]int{0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+		CompletedDates:  make([]string, 0),
+	}
+
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN box = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN box IN (1, 2) AND next_review_at <= ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN box >= 3 AND next_review_at <= ? THEN 1 ELSE 0 END), 0),
+			COUNT(*)
+		FROM srs_state`, todayLocal, todayLocal,
+	).Scan(
+		&summary.DueCounts.New,
+		&summary.DueCounts.Unmastered,
+		&summary.DueCounts.RetentionCheck,
+		&summary.DueCounts.TotalWords,
+	); err != nil {
+		return StatsSummary{}, fmt.Errorf("db: query due counts: %w", err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, `SELECT box, COUNT(*) FROM srs_state GROUP BY box`)
+	if err != nil {
+		return StatsSummary{}, fmt.Errorf("db: query box distribution: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var box, count int
+		if err := rows.Scan(&box, &count); err != nil {
+			return StatsSummary{}, fmt.Errorf("db: scan box distribution: %w", err)
+		}
+		summary.BoxDistribution[box] = count
+	}
+	if err := rows.Err(); err != nil {
+		return StatsSummary{}, fmt.Errorf("db: iterate box distribution: %w", err)
+	}
+
+	var completedInt int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM daily_stats WHERE local_date = ? AND sprints_completed > 0)`,
+		todayLocal,
+	).Scan(&completedInt); err != nil {
+		return StatsSummary{}, fmt.Errorf("db: query completed_today: %w", err)
+	}
+	summary.CompletedToday = completedInt == 1
+
+	dates, err := s.ListCompletedDates(ctx)
+	if err != nil {
+		return StatsSummary{}, err
+	}
+	summary.CompletedDates = dates
+
+	lastSync, err := s.GetLastSyncRun(ctx)
+	if err != nil {
+		return StatsSummary{}, err
+	}
+	summary.LastSync = lastSync
+
+	return summary, nil
+}
+
+func escapeLikePattern(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + r.Replace(strings.ToLower(s)) + "%"
+}

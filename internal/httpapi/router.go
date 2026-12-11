@@ -5,41 +5,91 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 	"time"
+	_ "time/tzdata"
+
+	"github.com/lexisprint/lexisprint/internal/db"
 )
 
-const appVersion = "0.1.0"
+const (
+	appVersion      = "0.1.0"
+	defaultTimezone = "Asia/Ho_Chi_Minh"
+)
 
 // Dependencies groups external services injected into HTTP handlers.
 type Dependencies struct {
-	Logger   *slog.Logger
-	Timezone string
-	StaticFS fs.FS
+	Logger    *slog.Logger
+	Timezone  string
+	StaticFS  fs.FS
+	Store     *db.Store
+	Syncer    SyncTrigger
+	AuthToken string
+	Now       func() time.Time
 }
 
 // NewRouter builds the HTTP mux serving /api/* and embedded PWA static files.
 func NewRouter(deps Dependencies) http.Handler {
-	mux := http.NewServeMux()
+	loc := loadLocation(deps.Timezone, deps.Logger)
+	h := newAPIHandler(deps, loc)
 
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		loc, err := time.LoadLocation(deps.Timezone)
-		if err != nil {
-			loc = time.UTC
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
-			"service": "lexisprint",
-			"version": appVersion,
-			"time":    time.Now().In(loc).Format(time.RFC3339),
-		})
-	})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", h.handleHealth)
+	mux.HandleFunc("GET /api/stats/summary", h.handleStatsSummary)
+	mux.HandleFunc("POST /api/session/start", h.handleSessionStart)
+	mux.HandleFunc("POST /api/session/{id}/answer", h.handleSessionAnswer)
+	mux.HandleFunc("POST /api/session/{id}/complete", h.handleSessionComplete)
+	mux.HandleFunc("GET /api/words", h.handleListWords)
+	mux.HandleFunc("POST /api/sync/trigger", h.handleSyncTrigger)
+	mux.HandleFunc("/api/", handleAPINotFound)
+	mux.HandleFunc("/api", handleAPINotFound)
 
 	if deps.StaticFS != nil {
-		fileServer := http.FileServer(http.FS(deps.StaticFS))
-		mux.Handle("/", fileServer)
+		mux.Handle("/", spaHandler(deps.StaticFS))
 	}
 
-	return mux
+	return AuthMiddleware(deps.AuthToken)(mux)
+}
+
+func spaHandler(staticFS fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(staticFS))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if rel != "" && rel != "." {
+			if info, err := fs.Stat(staticFS, rel); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		data, err := fs.ReadFile(staticFS, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+}
+
+func loadLocation(tz string, logger *slog.Logger) *time.Location {
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		tz = defaultTimezone
+	}
+	loc, err := time.LoadLocation(tz)
+	if err == nil {
+		return loc
+	}
+	if logger != nil {
+		logger.Warn("invalid timezone; falling back to default", "timezone", tz, "fallback", defaultTimezone, "err", err)
+	}
+	if fb, fbErr := time.LoadLocation(defaultTimezone); fbErr == nil {
+		return fb
+	}
+	return time.UTC
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
