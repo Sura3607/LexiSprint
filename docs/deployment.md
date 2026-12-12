@@ -28,6 +28,16 @@ fly secrets set \
 fly deploy
 ```
 
+### Manual CD via GitHub Actions (`workflow_dispatch`)
+Deployment is **not** triggered automatically on push to `main`. To deploy manually from GitHub:
+
+1. Create a Fly deploy token for the app:
+   ```bash
+   fly tokens create deploy -x 999999h
+   ```
+2. Add it as a GitHub Repository Secret named `FLY_API_TOKEN` (`gh secret set FLY_API_TOKEN`).
+3. Open **GitHub → Actions → CD — Deploy to Fly.io → Run workflow** (uses `.github/workflows/cd.yml`).
+
 ### Backup SQLite from Fly.io
 ```bash
 fly ssh sftp get /data/lexisprint.db ./backup-lexisprint.db

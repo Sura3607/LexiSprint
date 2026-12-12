@@ -1,0 +1,16 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+bin/
+data/
+*.db
+*.db-wal
+*.db-shm
+e2e/
+web/node_modules/
+web/dist/
+docs/
+specs/
+*.log

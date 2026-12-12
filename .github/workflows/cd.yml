@@ -1,0 +1,88 @@
+name: CD — Deploy to Fly.io
+
+# Manual deploy only: triggered exclusively via the "Run workflow" button in GitHub Actions.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: "Skip unit tests before deploying (emergency hotfix only)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify (Go + Web)
+    if: ${{ !inputs.skip_tests }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Go vet & unit tests
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Web type-check & unit tests
+        run: |
+          npm --prefix web ci
+          npm --prefix web test
+          npm --prefix web exec tsc -- --noEmit
+
+  deploy:
+    name: Deploy to Fly.io
+    needs: verify
+    if: ${{ always() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check FLY_API_TOKEN secret
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::FLY_API_TOKEN secret is not set. Add it in Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy app to Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --yes
+
+      - name: Verify production health endpoint
+        run: |
+          APP_NAME=$(grep -E '^app\s*=' fly.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          HEALTH_URL="https://${APP_NAME}.fly.dev/api/health"
+          echo "Checking ${HEALTH_URL}..."
+          for i in $(seq 1 12); do
+            if curl -fsS "$HEALTH_URL"; then
+              echo ""
+              echo "Production health check passed!"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Health check failed for ${HEALTH_URL}"
+          exit 1
