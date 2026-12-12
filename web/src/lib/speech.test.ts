@@ -164,4 +164,23 @@ describe('speech module', () => {
     stop();
     expect(mockCancel).toHaveBeenCalledTimes(1);
   });
+
+  it('prefers local OS English voice over remote Online (Natural) voices on Edge/Chrome', () => {
+    mockVoices = [
+      {
+        name: 'Microsoft Aria Online (Natural) - English (United States)',
+        lang: 'en-US',
+        default: false,
+        localService: false,
+        voiceURI: 'Microsoft Aria Online',
+      },
+      makeVoice('Microsoft Zira - English (United States)', 'en-US'),
+    ];
+
+    const ok = speak('push back on');
+    expect(ok).toBe(true);
+    expect(createdUtterances[0].voice?.name).toBe(
+      'Microsoft Zira - English (United States)'
+    );
+  });
 });
