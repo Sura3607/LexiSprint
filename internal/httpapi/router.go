@@ -10,6 +10,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/lexisprint/lexisprint/internal/auth"
 	"github.com/lexisprint/lexisprint/internal/db"
 )
 
@@ -20,13 +21,15 @@ const (
 
 // Dependencies groups external services injected into HTTP handlers.
 type Dependencies struct {
-	Logger    *slog.Logger
-	Timezone  string
-	StaticFS  fs.FS
-	Store     *db.Store
-	Syncer    SyncTrigger
-	AuthToken string
-	Now       func() time.Time
+	Logger         *slog.Logger
+	Timezone       string
+	StaticFS       fs.FS
+	Store          *db.Store
+	Syncer         SyncTrigger
+	AuthToken      string
+	GoogleOAuth    *auth.GoogleOAuth
+	SessionManager *auth.SessionManager
+	Now            func() time.Time
 }
 
 // NewRouter builds the HTTP mux serving /api/* and embedded PWA static files.
@@ -36,6 +39,12 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", h.handleHealth)
+	mux.HandleFunc("GET /api/auth/me", h.handleAuthMe)
+	mux.HandleFunc("GET /api/auth/google/login", h.handleGoogleLogin)
+	mux.HandleFunc("GET /api/auth/google/callback", h.handleGoogleCallback)
+	mux.HandleFunc("POST /api/auth/logout", h.handleAuthLogout)
+	mux.HandleFunc("GET /api/settings", h.handleGetSettings)
+	mux.HandleFunc("PUT /api/settings", h.handleUpdateSettings)
 	mux.HandleFunc("GET /api/stats/summary", h.handleStatsSummary)
 	mux.HandleFunc("POST /api/session/start", h.handleSessionStart)
 	mux.HandleFunc("POST /api/session/{id}/answer", h.handleSessionAnswer)
@@ -49,7 +58,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		mux.Handle("/", spaHandler(deps.StaticFS))
 	}
 
-	return AuthMiddleware(deps.AuthToken)(mux)
+	return AuthMiddleware(deps.AuthToken, deps.GoogleOAuth, h.sessions)(mux)
 }
 
 func spaHandler(staticFS fs.FS) http.Handler {

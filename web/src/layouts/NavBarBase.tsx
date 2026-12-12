@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import '../i18n';
 import { cn } from '../lib/cn';
 import { SPRING_SNAPPY } from '../lib/motion';
-import { BookIcon, ChartIcon, HomeIcon, type IconProps } from '../components/Icons';
+import { BookIcon, ChartIcon, HomeIcon, SettingsIcon, type IconProps } from '../components/Icons';
 
-export type NavTab = 'today' | 'words' | 'progress';
+export type NavTab = 'today' | 'words' | 'progress' | 'settings';
 
 export interface NavLayoutProps {
   activeTab: NavTab;
@@ -15,7 +15,7 @@ export interface NavLayoutProps {
 
 interface NavItem {
   id: NavTab;
-  labelKey: 'nav.today' | 'nav.words' | 'nav.progress';
+  labelKey: 'nav.today' | 'nav.words' | 'nav.progress' | 'nav.settings';
   Icon: ComponentType<IconProps>;
 }
 
@@ -23,6 +23,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'today', labelKey: 'nav.today', Icon: HomeIcon },
   { id: 'words', labelKey: 'nav.words', Icon: BookIcon },
   { id: 'progress', labelKey: 'nav.progress', Icon: ChartIcon },
+  { id: 'settings', labelKey: 'nav.settings', Icon: SettingsIcon },
 ];
 
 interface NavBarBaseProps extends NavLayoutProps {

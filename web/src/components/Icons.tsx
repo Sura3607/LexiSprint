@@ -3,12 +3,18 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
+  Download,
   Flame,
   Home,
   Lightbulb,
+  Link2,
+  LogOut,
   RefreshCw,
+  Settings,
   Sparkles,
   Volume2,
   X,
@@ -111,4 +117,28 @@ export function SparklesIcon({ size = 18, ...props }: IconProps) {
 
 export function ArrowRightIcon({ size = 18, ...props }: IconProps) {
   return <ArrowRight size={size} aria-hidden="true" {...props} />;
+}
+
+export function SettingsIcon({ size = 20, ...props }: IconProps) {
+  return <Settings size={size} aria-hidden="true" {...props} />;
+}
+
+export function DownloadIcon({ size = 18, ...props }: IconProps) {
+  return <Download size={size} aria-hidden="true" {...props} />;
+}
+
+export function CopyIcon({ size = 18, ...props }: IconProps) {
+  return <Copy size={size} aria-hidden="true" {...props} />;
+}
+
+export function CheckIcon({ size = 18, ...props }: IconProps) {
+  return <Check size={size} aria-hidden="true" {...props} />;
+}
+
+export function LogOutIcon({ size = 18, ...props }: IconProps) {
+  return <LogOut size={size} aria-hidden="true" {...props} />;
+}
+
+export function LinkIcon({ size = 18, ...props }: IconProps) {
+  return <Link2 size={size} aria-hidden="true" {...props} />;
 }

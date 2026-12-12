@@ -191,6 +191,30 @@ export interface SyncTriggerResponse {
   rows_skipped: number;
 }
 
+export type AuthMode = 'google' | 'token' | 'local';
+
+export interface UserProfile {
+  id: number;
+  email: string;
+  name: string;
+  avatar_url: string;
+  sheet_url: string;
+  sheet_tab: string;
+}
+
+export interface AuthMeResponse {
+  auth_mode: AuthMode;
+  authenticated: boolean;
+  user: UserProfile | null;
+}
+
+export interface UserSettings {
+  sheet_url: string;
+  sheet_tab: string;
+  normalized_csv_url: string;
+  last_sync?: LastSyncInfo | null;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -348,5 +372,32 @@ export function listWords(params: ListWordsParams = {}): Promise<WordListRespons
 export function triggerSync(): Promise<SyncTriggerResponse> {
   return requestJSON<SyncTriggerResponse>('/api/sync/trigger', {
     method: 'POST',
+  });
+}
+
+export function getAuthMe(): Promise<AuthMeResponse> {
+  return requestJSON<AuthMeResponse>('/api/auth/me');
+}
+
+export function logout(): Promise<{ logged_out: boolean }> {
+  return requestJSON<{ logged_out: boolean }>('/api/auth/logout', {
+    method: 'POST',
+  });
+}
+
+export function getSettings(): Promise<UserSettings> {
+  return requestJSON<UserSettings>('/api/settings');
+}
+
+export function updateSettings(
+  sheetUrl: string,
+  sheetTab = 'Inbox'
+): Promise<UserSettings> {
+  return requestJSON<UserSettings>('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({
+      sheet_url: sheetUrl,
+      sheet_tab: sheetTab,
+    }),
   });
 }

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lexisprint/lexisprint/internal/auth"
 	"github.com/lexisprint/lexisprint/internal/db"
 	"github.com/lexisprint/lexisprint/internal/srs"
 	sheetsync "github.com/lexisprint/lexisprint/internal/sync"
@@ -40,11 +41,15 @@ type SyncTrigger interface {
 }
 
 type apiHandler struct {
-	store  *db.Store
-	syncer SyncTrigger
-	loc    *time.Location
-	now    func() time.Time
-	logger *slog.Logger
+	store       *db.Store
+	syncer      SyncTrigger
+	userWorker  *sheetsync.Worker
+	authToken   string
+	googleOAuth *auth.GoogleOAuth
+	sessions    *auth.SessionManager
+	loc         *time.Location
+	now         func() time.Time
+	logger      *slog.Logger
 }
 
 func newAPIHandler(deps Dependencies, loc *time.Location) *apiHandler {
@@ -56,12 +61,20 @@ func newAPIHandler(deps Dependencies, loc *time.Location) *apiHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	sessions := deps.SessionManager
+	if sessions == nil {
+		sessions = auth.NewSessionManager("", nowFn)
+	}
 	return &apiHandler{
-		store:  deps.Store,
-		syncer: deps.Syncer,
-		loc:    loc,
-		now:    nowFn,
-		logger: logger,
+		store:       deps.Store,
+		syncer:      deps.Syncer,
+		userWorker:  sheetsync.NewWorker(deps.Store, nil, deps.Timezone, nowFn, logger),
+		authToken:   deps.AuthToken,
+		googleOAuth: deps.GoogleOAuth,
+		sessions:    sessions,
+		loc:         loc,
+		now:         nowFn,
+		logger:      logger,
 	}
 }
 
@@ -617,8 +630,30 @@ func (h *apiHandler) handleListWords(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *apiHandler) handleSyncTrigger(w http.ResponseWriter, r *http.Request) {
+	userID := db.UserIDFromContext(r.Context())
+	if user, err := h.store.GetUserByID(r.Context(), userID); err == nil && strings.TrimSpace(user.SheetURL) != "" {
+		csvURL, normErr := sheetsync.NormalizeSheetURL(user.SheetURL, user.SheetTab)
+		if normErr != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_SHEET_URL", normErr.Error())
+			return
+		}
+		res, err := h.userWorker.RunOnceWithSource(r.Context(), &sheetsync.CSVSource{URL: csvURL})
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "SYNC_FAILED", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":        res.Status,
+			"rows_read":     res.RowsRead,
+			"rows_inserted": res.RowsInserted,
+			"rows_updated":  res.RowsUpdated,
+			"rows_skipped":  res.RowsSkipped,
+		})
+		return
+	}
+
 	if h.syncer == nil {
-		writeError(w, http.StatusServiceUnavailable, "SYNC_NOT_CONFIGURED", "Google Sheets sync is not configured")
+		writeError(w, http.StatusServiceUnavailable, "SYNC_NOT_CONFIGURED", "Google Sheets sync is not configured. Add your Google Sheet link in Settings.")
 		return
 	}
 

@@ -187,8 +187,14 @@ func loadLocation(tz string, logger *slog.Logger) *time.Location {
 	return time.UTC
 }
 
-// RunOnce executes a single serialized 1-way sync pass and records an audit entry in sync_runs.
+// RunOnce executes a single serialized 1-way sync pass using w.source and records an audit entry in sync_runs.
 func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
+	return w.RunOnceWithSource(ctx, w.source)
+}
+
+// RunOnceWithSource executes a single serialized 1-way sync pass against the provided RowSource
+// scoped to the user in ctx (db.UserIDFromContext(ctx)).
+func (w *Worker) RunOnceWithSource(ctx context.Context, source RowSource) (SyncResult, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -200,7 +206,7 @@ func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
 	if w.store == nil {
 		return w.finalizeRun(ctx, res, startedAt, errors.New("sync worker: nil store"))
 	}
-	if w.source == nil {
+	if source == nil {
 		return w.finalizeRun(ctx, res, startedAt, errors.New("sync worker: nil row source"))
 	}
 
@@ -209,14 +215,14 @@ func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
 		return w.finalizeRun(ctx, res, startedAt, err)
 	}
 
-	tq, queryKey, mode := w.planQuery(state, nowTime.UTC())
+	tq, queryKey, mode := w.planQueryForSource(source, state, nowTime.UTC())
 	res.Mode = mode
 
 	var rc io.ReadCloser
-	if qs, ok := w.source.(QueryRowSource); ok && tq != "" {
+	if qs, ok := source.(QueryRowSource); ok && tq != "" {
 		rc, err = qs.FetchCSVWithQuery(ctx, tq)
 	} else {
-		rc, err = w.source.FetchCSV(ctx)
+		rc, err = source.FetchCSV(ctx)
 	}
 	if err != nil {
 		return w.finalizeRun(ctx, res, startedAt, err)
@@ -282,8 +288,8 @@ func (w *Worker) RunOnce(ctx context.Context) (SyncResult, error) {
 	return w.finalizeRun(ctx, res, startedAt, nil)
 }
 
-func (w *Worker) planQuery(state db.SyncState, nowUTC time.Time) (tq, queryKey, mode string) {
-	qs, ok := w.source.(QueryRowSource)
+func (w *Worker) planQueryForSource(source RowSource, state db.SyncState, nowUTC time.Time) (tq, queryKey, mode string) {
+	qs, ok := source.(QueryRowSource)
 	if !ok || !qs.SupportsQuery() {
 		return "", "full", "full"
 	}

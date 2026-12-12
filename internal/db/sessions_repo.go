@@ -25,17 +25,18 @@ func scanSession(sc rowScanner) (*Session, error) {
 	return &sess, nil
 }
 
-// CreateSession inserts a new sprint session row.
+// CreateSession inserts a new sprint session row for the active user.
 func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 	if sess.Status == "" {
 		sess.Status = SessionInProgress
 	}
+	userID := UserIDFromContext(ctx)
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO sessions (
-			id, local_date, status, payload_json,
+			id, user_id, local_date, status, payload_json,
 			total_questions, correct_count, mistake_count, score, duration_seconds
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sess.ID, sess.LocalDate, sess.Status, sess.PayloadJSON,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sess.ID, userID, sess.LocalDate, sess.Status, sess.PayloadJSON,
 		sess.TotalQuestions, sess.CorrectCount, sess.MistakeCount, sess.Score, sess.DurationSeconds,
 	)
 	if err != nil {
@@ -44,14 +45,15 @@ func (s *Store) CreateSession(ctx context.Context, sess Session) error {
 	return nil
 }
 
-// GetActiveSession returns the latest in_progress session for localDate, or nil if none exists.
+// GetActiveSession returns the latest in_progress session for localDate and active user, or nil if none exists.
 func (s *Store) GetActiveSession(ctx context.Context, localDate string) (*Session, error) {
+	userID := UserIDFromContext(ctx)
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+sessionSelectColumns+`
 		FROM sessions
-		WHERE local_date = ? AND status = ?
+		WHERE user_id = ? AND local_date = ? AND status = ?
 		ORDER BY started_at DESC, rowid DESC
-		LIMIT 1`, localDate, SessionInProgress,
+		LIMIT 1`, userID, localDate, SessionInProgress,
 	)
 	sess, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -63,23 +65,25 @@ func (s *Store) GetActiveSession(ctx context.Context, localDate string) (*Sessio
 	return sess, nil
 }
 
-// GetSession returns the session by ID, or sql.ErrNoRows if missing.
+// GetSession returns the session by ID scoped to the active user, or sql.ErrNoRows if missing.
 func (s *Store) GetSession(ctx context.Context, id string) (*Session, error) {
+	userID := UserIDFromContext(ctx)
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+sessionSelectColumns+`
 		FROM sessions
-		WHERE id = ?`, id,
+		WHERE id = ? AND user_id = ?`, id, userID,
 	)
 	return scanSession(row)
 }
 
-// AbandonActiveSessions marks all in_progress sessions for localDate as abandoned.
+// AbandonActiveSessions marks all in_progress sessions for localDate and active user as abandoned.
 func (s *Store) AbandonActiveSessions(ctx context.Context, localDate string) error {
+	userID := UserIDFromContext(ctx)
 	if _, err := s.db.ExecContext(ctx, `
 		UPDATE sessions
 		SET status = ?
-		WHERE local_date = ? AND status = ?`,
-		SessionAbandoned, localDate, SessionInProgress,
+		WHERE user_id = ? AND local_date = ? AND status = ?`,
+		SessionAbandoned, userID, localDate, SessionInProgress,
 	); err != nil {
 		return fmt.Errorf("db: abandon active sessions: %w", err)
 	}
@@ -143,6 +147,7 @@ func (s *Store) CompleteSessionTx(
 	srsUpdates []SRSState,
 	localDate string,
 ) error {
+	userID := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("db: complete session begin tx: %w", err)
@@ -158,7 +163,7 @@ func (s *Store) CompleteSessionTx(
 		    score = ?,
 		    duration_seconds = ?,
 		    completed_at = CURRENT_TIMESTAMP
-		WHERE id = ? AND status = ?`,
+		WHERE id = ? AND user_id = ? AND status = ?`,
 		SessionCompleted,
 		stats.TotalQuestions,
 		stats.CorrectCount,
@@ -166,6 +171,7 @@ func (s *Store) CompleteSessionTx(
 		stats.Score,
 		stats.DurationSeconds,
 		sessionID,
+		userID,
 		SessionInProgress,
 	)
 	if err != nil {
@@ -177,7 +183,7 @@ func (s *Store) CompleteSessionTx(
 	}
 	if affected == 0 {
 		var status string
-		err := tx.QueryRowContext(ctx, `SELECT status FROM sessions WHERE id = ?`, sessionID).Scan(&status)
+		err := tx.QueryRowContext(ctx, `SELECT status FROM sessions WHERE id = ? AND user_id = ?`, sessionID, userID).Scan(&status)
 		if errors.Is(err, sql.ErrNoRows) {
 			return sql.ErrNoRows
 		}
@@ -213,15 +219,15 @@ func (s *Store) CompleteSessionTx(
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO daily_stats (
-			local_date, sprints_completed, words_reviewed, total_score, total_duration_seconds, updated_at
-		) VALUES (?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(local_date) DO UPDATE SET
+			user_id, local_date, sprints_completed, words_reviewed, total_score, total_duration_seconds, updated_at
+		) VALUES (?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(user_id, local_date) DO UPDATE SET
 			sprints_completed = daily_stats.sprints_completed + 1,
 			words_reviewed = daily_stats.words_reviewed + excluded.words_reviewed,
 			total_score = daily_stats.total_score + excluded.total_score,
 			total_duration_seconds = daily_stats.total_duration_seconds + excluded.total_duration_seconds,
 			updated_at = CURRENT_TIMESTAMP`,
-		localDate, len(srsUpdates), stats.Score, stats.DurationSeconds,
+		userID, localDate, len(srsUpdates), stats.Score, stats.DurationSeconds,
 	); err != nil {
 		return fmt.Errorf("db: upsert daily_stats: %w", err)
 	}
@@ -232,13 +238,14 @@ func (s *Store) CompleteSessionTx(
 	return nil
 }
 
-// ListCompletedDates returns distinct local_date values from daily_stats with at least one completed sprint, ordered ascending.
+// ListCompletedDates returns distinct local_date values from daily_stats for the active user with at least one completed sprint, ordered ascending.
 func (s *Store) ListCompletedDates(ctx context.Context) ([]string, error) {
+	userID := UserIDFromContext(ctx)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT local_date
 		FROM daily_stats
-		WHERE sprints_completed > 0
-		ORDER BY local_date ASC`,
+		WHERE user_id = ? AND sprints_completed > 0
+		ORDER BY local_date ASC`, userID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("db: list completed dates: %w", err)
@@ -259,18 +266,19 @@ func (s *Store) ListCompletedDates(ctx context.Context) ([]string, error) {
 	return dates, nil
 }
 
-// RecordSyncRun inserts an audit entry into sync_runs.
+// RecordSyncRun inserts an audit entry into sync_runs for the active user.
 func (s *Store) RecordSyncRun(ctx context.Context, run SyncRun) error {
+	userID := UserIDFromContext(ctx)
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO sync_runs (
-			status, rows_read, rows_inserted, rows_updated, rows_skipped, error_message,
+			user_id, status, rows_read, rows_inserted, rows_updated, rows_skipped, error_message,
 			started_at, finished_at
 		) VALUES (
-			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
 			COALESCE(NULLIF(?, ''), CURRENT_TIMESTAMP),
 			COALESCE(NULLIF(?, ''), CURRENT_TIMESTAMP)
 		)`,
-		run.Status, run.RowsRead, run.RowsInserted, run.RowsUpdated, run.RowsSkipped, run.ErrorMessage,
+		userID, run.Status, run.RowsRead, run.RowsInserted, run.RowsUpdated, run.RowsSkipped, run.ErrorMessage,
 		run.StartedAt, run.FinishedAt,
 	)
 	if err != nil {
@@ -279,15 +287,17 @@ func (s *Store) RecordSyncRun(ctx context.Context, run SyncRun) error {
 	return nil
 }
 
-// GetLastSyncRun returns the most recent sync_runs entry by id, or nil if no sync runs exist.
+// GetLastSyncRun returns the most recent sync_runs entry for the active user by id, or nil if none exist.
 func (s *Store) GetLastSyncRun(ctx context.Context) (*SyncRun, error) {
+	userID := UserIDFromContext(ctx)
 	var run SyncRun
 	err := s.db.QueryRowContext(ctx, `
 		SELECT id, status, rows_read, rows_inserted, rows_updated, rows_skipped,
 		       error_message, started_at, COALESCE(finished_at, '')
 		FROM sync_runs
+		WHERE user_id = ?
 		ORDER BY id DESC
-		LIMIT 1`,
+		LIMIT 1`, userID,
 	).Scan(
 		&run.ID, &run.Status, &run.RowsRead, &run.RowsInserted, &run.RowsUpdated, &run.RowsSkipped,
 		&run.ErrorMessage, &run.StartedAt, &run.FinishedAt,

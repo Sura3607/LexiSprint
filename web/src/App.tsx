@@ -9,17 +9,22 @@ import { cn } from './lib/cn';
 import {
   ApiError,
   clearStoredAuthToken,
+  getAuthMe,
   getStatsSummary,
   getStoredAuthToken,
+  logout,
   setStoredAuthToken,
   startSession,
   triggerSync,
+  type AuthMode,
   type SessionStartResponse,
   type StatsSummary,
+  type UserProfile,
 } from './lib/api';
 import { SPRING_SNAPPY, screenVariants } from './lib/motion';
 import { HomeScreen } from './screens/HomeScreen';
 import { ProgressScreen } from './screens/ProgressScreen';
+import { SettingsScreen } from './screens/SettingsScreen';
 import { SprintScreen } from './screens/SprintScreen';
 import { WordBankScreen } from './screens/WordBankScreen';
 
@@ -48,6 +53,8 @@ export function App() {
   const [syncVersion, setSyncVersion] = useState(0);
   const [startingSprint, setStartingSprint] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<AuthMode>('local');
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [authPasscode, setAuthPasscode] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -56,12 +63,18 @@ export function App() {
   );
 
   const handleUnauthorized = useCallback(() => {
+    if (authMode === 'google') {
+      setCurrentUser(null);
+      setAuthRequired(true);
+      setError(null);
+      return;
+    }
     const hadToken = getStoredAuthToken() !== '';
     clearStoredAuthToken();
     setAuthRequired(true);
     setError(null);
     setAuthError(hadToken ? t('auth.invalidError') : null);
-  }, [t]);
+  }, [authMode, t]);
 
   const loadStats = useCallback(
     async (signal?: { cancelled: boolean }) => {
@@ -92,11 +105,64 @@ export function App() {
 
   useEffect(() => {
     const signal = { cancelled: false };
-    void loadStats(signal);
+
+    const init = async () => {
+      if (typeof window !== 'undefined' && window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        const oauthErr = params.get('auth_error');
+        if (oauthErr) {
+          setAuthError(
+            oauthErr === 'email_not_allowed'
+              ? t('auth.googleErrorNotAllowed')
+              : t('auth.googleErrorGeneric')
+          );
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      }
+
+      try {
+        const me = await getAuthMe();
+        if (signal.cancelled) return;
+        if (me && typeof me.auth_mode === 'string') {
+          setAuthMode(me.auth_mode);
+          setCurrentUser(me.user ?? null);
+          if (me.auth_mode === 'google' && !me.authenticated) {
+            setAuthRequired(true);
+            setLoading(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback cleanly when /api/auth/me is unavailable (e.g., legacy test mocks).
+      }
+
+      await loadStats(signal);
+    };
+
+    void init();
     return () => {
       signal.cancelled = true;
     };
-  }, [loadStats]);
+  }, [loadStats, t]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logout();
+    } catch {
+      // Ignore logout network error and reset local UI state.
+    }
+    setCurrentUser(null);
+    setStats(null);
+    setActiveSession(null);
+    setActiveTab('today');
+    setAuthRequired(true);
+  }, []);
+
+  const handleSettingsUpdated = useCallback((sheetUrl: string, sheetTab: string) => {
+    setCurrentUser((prev) =>
+      prev ? { ...prev, sheet_url: sheetUrl, sheet_tab: sheetTab } : prev
+    );
+  }, []);
 
   const handleTriggerSync = useCallback(async () => {
     setSyncing(true);
@@ -209,6 +275,62 @@ export function App() {
           >
               {activeSession ? (
                 <SprintScreen session={activeSession} onExit={handleExitSprint} />
+              ) : authRequired && authMode === 'google' ? (
+                <section
+                  aria-label={t('auth.googleAriaLabel')}
+                  className="mx-auto flex w-full max-w-[440px] flex-col gap-5 pt-6 sm:pt-12"
+                >
+                  <header className="flex flex-col items-center text-center">
+                    <img
+                      src="/icons/icon-192.png"
+                      alt={t('brand.name')}
+                      className="h-16 w-16 rounded-2xl shadow-[0_12px_28px_-10px_rgba(0,122,255,0.45)]"
+                    />
+                    <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+                      {t('brand.name')}
+                    </h1>
+                    <p className="mt-1 text-sm text-[#475569]">
+                      {t('brand.subtitle')}
+                    </p>
+                  </header>
+
+                  <GlassCard variant="hero" className="p-6 text-center sm:p-8">
+                    <h2 className="text-lg font-bold text-[#0F172A]">
+                      {t('auth.googleTitle')}
+                    </h2>
+                    <p className="mt-2 text-xs leading-relaxed text-[#475569]">
+                      {t('auth.googleSubtitle')}
+                    </p>
+
+                    {authError && (
+                      <div
+                        role="alert"
+                        className="mt-4 rounded-2xl border border-rose-200/90 bg-rose-50/85 px-4 py-2.5 text-left text-xs font-medium text-[#E11D48]"
+                      >
+                        {authError}
+                      </div>
+                    )}
+
+                    <motion.a
+                      href="/api/auth/google/login"
+                      whileTap={{ scale: 0.96 }}
+                      transition={SPRING_SNAPPY}
+                      className="cta-pill mt-6 inline-flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-3 rounded-full px-6 text-base font-semibold no-underline"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#007AFF]"
+                      >
+                        G
+                      </span>
+                      <span>{t('auth.googleButton')}</span>
+                    </motion.a>
+
+                    <p className="mt-4 text-[11px] leading-relaxed text-[#64748B]">
+                      {t('auth.googleFootnote')}
+                    </p>
+                  </GlassCard>
+                </section>
               ) : authRequired ? (
                 <section
                   aria-label={t('auth.ariaLabel')}
@@ -295,6 +417,17 @@ export function App() {
                       error={error}
                       onTriggerSync={handleTriggerSync}
                       onInspectStage={handleInspectStage}
+                    />
+                  )}
+
+                  {activeTab === 'settings' && (
+                    <SettingsScreen
+                      authMode={authMode}
+                      user={currentUser}
+                      syncing={syncing}
+                      onTriggerSync={handleTriggerSync}
+                      onLogout={handleLogout}
+                      onSettingsUpdated={handleSettingsUpdated}
                     />
                   )}
                 </>
