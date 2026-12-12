@@ -42,11 +42,21 @@ export function HomeHeader({ localDate }: { localDate?: string }) {
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-          {t('brand.name')}
-        </h1>
-        <p className="mt-0.5 text-sm text-[#475569]">{t('brand.subtitle')}</p>
+      <div className="flex items-center gap-3">
+        <img
+          src="/icons/icon-192.png"
+          alt=""
+          aria-hidden="true"
+          width={42}
+          height={42}
+          className="h-[42px] w-[42px] shrink-0 rounded-[12px] shadow-[0_8px_18px_-6px_rgba(0,122,255,0.45)] ring-1 ring-white/80"
+        />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+            {t('brand.name')}
+          </h1>
+          <p className="mt-0.5 text-sm text-[#475569]">{t('brand.subtitle')}</p>
+        </div>
       </div>
 
       {localDate && (
