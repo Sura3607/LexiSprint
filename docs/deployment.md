@@ -28,15 +28,19 @@ fly secrets set \
 fly deploy
 ```
 
-### Manual CD via GitHub Actions (`workflow_dispatch`)
-Deployment is **not** triggered automatically on push to `main`. To deploy manually from GitHub:
+### Manual Tag-Based CD via GitHub Actions (`workflow_dispatch`)
+Deployment is **never** triggered automatically on push to `main`. Instead, LexiSprint uses two isolated Fly.io apps deployed by Git tag:
 
-1. Create a Fly deploy token for the app:
-   ```bash
-   fly tokens create deploy -x 999999h
-   ```
-2. Add it as a GitHub Repository Secret named `FLY_API_TOKEN` (`gh secret set FLY_API_TOKEN`).
-3. Open **GitHub → Actions → CD — Deploy to Fly.io → Run workflow** (uses `.github/workflows/cd.yml`).
+| Environment | URL | Fly Config | Tag Format | GitHub Secret |
+|---|---|---|---|---|
+| **Test** | `https://lexisprint-test.fly.dev` | `fly.test.toml` | `test-v<major>.<minor>.<patch>` | `FLY_API_TOKEN_TEST` |
+| **Release** | `https://lexisprint.fly.dev` | `fly.toml` | `v<major>.<minor>.<patch>` | `FLY_API_TOKEN` |
+
+Version numbering: `<major>` (big update) `.` `<minor>` (routine improve) `.` `<patch>` (bug / docs / hotfix).
+
+1. **Create a tag:** Run **GitHub → Actions → Create Version Tag (Test / Release) → Run workflow** (choose `test` or `release` and `major` / `minor` / `patch`).
+2. **Deploy:** Run **GitHub → Actions → CD — Deploy to Fly.io (By Tag) → Run workflow**, choose `test` or `release` (automatically picks the latest matching tag, or specify an older tag to roll back).
+3. **PR Policy:** Repository enforces **Squash and merge** for all PRs into `main` so any PR can be cleanly reverted in one step.
 
 ### Backup SQLite from Fly.io
 ```bash

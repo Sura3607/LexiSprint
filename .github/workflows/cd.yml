@@ -1,9 +1,24 @@
-name: CD — Deploy to Fly.io
+name: CD — Deploy to Fly.io (By Tag)
 
-# Manual deploy only: triggered exclusively via the "Run workflow" button in GitHub Actions.
+# Manual tag-based deploy only: triggered exclusively via "Run workflow" in GitHub Actions.
+# - test environment:    deploys latest `test-v<major>.<minor>.<patch>` tag -> https://lexisprint-test.fly.dev
+# - release environment: deploys latest `v<major>.<minor>.<patch>` tag      -> https://lexisprint.fly.dev
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        default: test
+        options:
+          - test
+          - release
+      tag:
+        description: "Optional specific tag (leave empty to auto-pick latest tag for chosen environment; enter an older tag to roll back)"
+        required: false
+        type: string
+        default: ""
       skip_tests:
         description: "Skip unit tests before deploying (emergency hotfix only)"
         required: false
@@ -11,16 +26,75 @@ on:
         default: false
 
 concurrency:
-  group: cd-production
+  group: cd-${{ inputs.environment }}
   cancel-in-progress: false
 
 jobs:
+  resolve-tag:
+    name: Resolve Target Tag (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      fly_config: ${{ steps.pick.outputs.fly_config }}
+      app_name: ${{ steps.pick.outputs.app_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate Git tag
+        id: pick
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+
+          if [ "$TARGET_ENV" = "release" ]; then
+            PATTERN="v[0-9]*.[0-9]*.[0-9]*"
+            REGEX='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            FLY_CONFIG="fly.toml"
+            APP_NAME="lexisprint"
+          else
+            PATTERN="test-v[0-9]*.[0-9]*.[0-9]*"
+            REGEX='^test-v[0-9]+\.[0-9]+\.[0-9]+$'
+            FLY_CONFIG="fly.test.toml"
+            APP_NAME="lexisprint-test"
+          fi
+
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+            if ! [[ "$TAG" =~ $REGEX ]]; then
+              echo "::error::Tag '$TAG' does not match required format for '$TARGET_ENV' ($REGEX)."
+              exit 1
+            fi
+            if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+              echo "::error::Git tag '$TAG' does not exist."
+              exit 1
+            fi
+          else
+            TAG=$(git tag --list "$PATTERN" --sort=-v:refname | head -n1 || true)
+            if [ -z "$TAG" ]; then
+              echo "::error::No matching tag found for '$TARGET_ENV' (pattern: $PATTERN). Run the 'Create Tag' workflow first."
+              exit 1
+            fi
+          fi
+
+          echo "Resolved target: env=$TARGET_ENV tag=$TAG config=$FLY_CONFIG app=$APP_NAME"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "fly_config=$FLY_CONFIG" >> "$GITHUB_OUTPUT"
+          echo "app_name=$APP_NAME" >> "$GITHUB_OUTPUT"
+
   verify:
-    name: Verify (Go + Web)
+    name: Verify Tag (${{ needs.resolve-tag.outputs.tag }})
+    needs: resolve-tag
     if: ${{ !inputs.skip_tests }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -46,40 +120,53 @@ jobs:
           npm --prefix web exec tsc -- --noEmit
 
   deploy:
-    name: Deploy to Fly.io
-    needs: verify
-    if: ${{ always() && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    name: Deploy ${{ needs.resolve-tag.outputs.tag }} -> ${{ inputs.environment }}
+    needs: [resolve-tag, verify]
+    if: ${{ always() && needs.resolve-tag.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-tag.outputs.tag }}
 
-      - name: Check FLY_API_TOKEN secret
+      - name: Select Fly API token
+        id: token
         env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TARGET_ENV: ${{ inputs.environment }}
+          RELEASE_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TEST_TOKEN: ${{ secrets.FLY_API_TOKEN_TEST }}
         run: |
-          if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::FLY_API_TOKEN secret is not set. Add it in Settings → Secrets and variables → Actions."
-            exit 1
+          if [ "$TARGET_ENV" = "release" ]; then
+            if [ -z "$RELEASE_TOKEN" ]; then
+              echo "::error::FLY_API_TOKEN secret is not set."
+              exit 1
+            fi
+            echo "FLY_API_TOKEN=$RELEASE_TOKEN" >> "$GITHUB_ENV"
+          else
+            if [ -z "$TEST_TOKEN" ]; then
+              echo "::error::FLY_API_TOKEN_TEST secret is not set."
+              exit 1
+            fi
+            echo "FLY_API_TOKEN=$TEST_TOKEN" >> "$GITHUB_ENV"
           fi
 
       - name: Set up flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
 
-      - name: Deploy app to Fly.io
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: flyctl deploy --remote-only --yes
-
-      - name: Verify production health endpoint
+      - name: Deploy tag to Fly.io
         run: |
-          APP_NAME=$(grep -E '^app\s*=' fly.toml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          HEALTH_URL="https://${APP_NAME}.fly.dev/api/health"
+          echo "Deploying tag ${{ needs.resolve-tag.outputs.tag }} using ${{ needs.resolve-tag.outputs.fly_config }}"
+          flyctl deploy --config "${{ needs.resolve-tag.outputs.fly_config }}" --remote-only --yes
+
+      - name: Verify health endpoint
+        run: |
+          HEALTH_URL="https://${{ needs.resolve-tag.outputs.app_name }}.fly.dev/api/health"
           echo "Checking ${HEALTH_URL}..."
           for i in $(seq 1 12); do
             if curl -fsS "$HEALTH_URL"; then
               echo ""
-              echo "Production health check passed!"
+              echo "Health check passed for ${{ inputs.environment }} (${{ needs.resolve-tag.outputs.tag }})!"
               exit 0
             fi
             sleep 5
