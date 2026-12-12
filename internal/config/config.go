@@ -7,31 +7,41 @@ import (
 
 // Config holds runtime settings loaded from environment variables.
 type Config struct {
-	Port                 string
-	Env                  string
-	Timezone             string
-	AuthToken            string
-	SQLitePath           string
-	GoogleSheetsCSVURL   string
-	GoogleSheetsID       string
-	GoogleSheetsRange    string
-	SyncIntervalMinutes  int
-	SyncOnStartup        bool
+	Port                    string
+	Env                     string
+	Timezone                string
+	AuthToken               string
+	PublicURL               string
+	SessionSecret           string
+	GoogleOAuthClientID     string
+	GoogleOAuthClientSecret string
+	AllowedEmails           string
+	SQLitePath              string
+	GoogleSheetsCSVURL      string
+	GoogleSheetsID          string
+	GoogleSheetsRange       string
+	SyncIntervalMinutes     int
+	SyncOnStartup           bool
 }
 
 // Load reads configuration from environment variables with safe local defaults.
 func Load() Config {
 	return Config{
-		Port:                getEnv("PORT", "8080"),
-		Env:                 getEnv("APP_ENV", "development"),
-		Timezone:            getEnv("APP_TIMEZONE", "Asia/Ho_Chi_Minh"),
-		AuthToken:           os.Getenv("APP_AUTH_TOKEN"),
-		SQLitePath:          getEnv("SQLITE_PATH", "./data/lexisprint.db"),
-		GoogleSheetsCSVURL:  os.Getenv("GOOGLE_SHEETS_CSV_URL"),
-		GoogleSheetsID:      os.Getenv("GOOGLE_SHEETS_SPREADSHEET_ID"),
-		GoogleSheetsRange:   getEnv("GOOGLE_SHEETS_RANGE", "Inbox!A2:N"),
-		SyncIntervalMinutes: getEnvInt("SYNC_INTERVAL_MINUTES", 60),
-		SyncOnStartup:       getEnvBool("SYNC_ON_STARTUP", true),
+		Port:                    getEnv("PORT", "8080"),
+		Env:                     getEnv("APP_ENV", "development"),
+		Timezone:                getEnv("APP_TIMEZONE", "Asia/Ho_Chi_Minh"),
+		AuthToken:               os.Getenv("APP_AUTH_TOKEN"),
+		PublicURL:               os.Getenv("APP_PUBLIC_URL"),
+		SessionSecret:           os.Getenv("SESSION_SECRET"),
+		GoogleOAuthClientID:     os.Getenv("GOOGLE_OAUTH_CLIENT_ID"),
+		GoogleOAuthClientSecret: os.Getenv("GOOGLE_OAUTH_CLIENT_SECRET"),
+		AllowedEmails:           os.Getenv("ALLOWED_EMAILS"),
+		SQLitePath:              getEnv("SQLITE_PATH", "./data/lexisprint.db"),
+		GoogleSheetsCSVURL:      os.Getenv("GOOGLE_SHEETS_CSV_URL"),
+		GoogleSheetsID:          os.Getenv("GOOGLE_SHEETS_SPREADSHEET_ID"),
+		GoogleSheetsRange:       getEnv("GOOGLE_SHEETS_RANGE", "Inbox!A2:N"),
+		SyncIntervalMinutes:     getEnvInt("SYNC_INTERVAL_MINUTES", 60),
+		SyncOnStartup:           getEnvBool("SYNC_ON_STARTUP", true),
 	}
 }
 

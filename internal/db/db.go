@@ -127,20 +127,31 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			return fmt.Errorf("db: read migration %s: %w", name, err)
 		}
 
+		if _, err := db.Exec("PRAGMA foreign_keys=OFF;"); err != nil {
+			return fmt.Errorf("db: disable foreign keys for migration %s: %w", name, err)
+		}
+
 		tx, err := db.Begin()
 		if err != nil {
+			_, _ = db.Exec("PRAGMA foreign_keys=ON;")
 			return fmt.Errorf("db: begin migration %s: %w", name, err)
 		}
 		if _, err := tx.Exec(string(content)); err != nil {
 			_ = tx.Rollback()
+			_, _ = db.Exec("PRAGMA foreign_keys=ON;")
 			return fmt.Errorf("db: exec migration %s: %w", name, err)
 		}
 		if _, err := tx.Exec("INSERT INTO schema_migrations (filename) VALUES (?)", name); err != nil {
 			_ = tx.Rollback()
+			_, _ = db.Exec("PRAGMA foreign_keys=ON;")
 			return fmt.Errorf("db: record migration %s: %w", name, err)
 		}
 		if err := tx.Commit(); err != nil {
+			_, _ = db.Exec("PRAGMA foreign_keys=ON;")
 			return fmt.Errorf("db: commit migration %s: %w", name, err)
+		}
+		if _, err := db.Exec("PRAGMA foreign_keys=ON;"); err != nil {
+			return fmt.Errorf("db: re-enable foreign keys after migration %s: %w", name, err)
 		}
 	}
 

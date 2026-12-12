@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lexisprint/lexisprint/internal/auth"
 	"github.com/lexisprint/lexisprint/internal/config"
 	"github.com/lexisprint/lexisprint/internal/db"
 	"github.com/lexisprint/lexisprint/internal/httpapi"
@@ -54,12 +55,12 @@ func run(logger *slog.Logger) error {
 
 	var syncer httpapi.SyncTrigger
 	var wg sync.WaitGroup
+	interval := time.Duration(cfg.SyncIntervalMinutes) * time.Minute
 	if strings.TrimSpace(cfg.GoogleSheetsCSVURL) != "" {
 		source := &sheetsync.CSVSource{URL: cfg.GoogleSheetsCSVURL}
 		worker := sheetsync.NewWorker(store, source, cfg.Timezone, nil, logger)
 		syncer = worker
 
-		interval := time.Duration(cfg.SyncIntervalMinutes) * time.Minute
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -67,13 +68,33 @@ func run(logger *slog.Logger) error {
 		}()
 	}
 
+	// Periodic background sync for users who configured personal Google Sheet links in Settings.
+	if interval > 0 {
+		userWorker := sheetsync.NewWorker(store, nil, cfg.Timezone, nil, logger)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runUserSheetsSyncLoop(ctx, store, userWorker, interval, logger)
+		}()
+	}
+
+	googleOAuth := auth.NewGoogleOAuth(
+		cfg.GoogleOAuthClientID,
+		cfg.GoogleOAuthClientSecret,
+		cfg.PublicURL,
+		cfg.AllowedEmails,
+	)
+	sessionMgr := auth.NewSessionManager(cfg.SessionSecret, nil)
+
 	router := httpapi.NewRouter(httpapi.Dependencies{
-		Logger:    logger,
-		Timezone:  cfg.Timezone,
-		StaticFS:  distFS,
-		Store:     store,
-		Syncer:    syncer,
-		AuthToken: cfg.AuthToken,
+		Logger:         logger,
+		Timezone:       cfg.Timezone,
+		StaticFS:       distFS,
+		Store:          store,
+		Syncer:         syncer,
+		AuthToken:      cfg.AuthToken,
+		GoogleOAuth:    googleOAuth,
+		SessionManager: sessionMgr,
 	})
 
 	srv := &http.Server{
@@ -89,7 +110,8 @@ func run(logger *slog.Logger) error {
 			"addr", srv.Addr,
 			"env", cfg.Env,
 			"tz", cfg.Timezone,
-			"auth_enabled", cfg.AuthToken != "",
+			"google_auth_enabled", googleOAuth.Enabled(),
+			"token_auth_enabled", cfg.AuthToken != "",
 			"sync_enabled", syncer != nil,
 		)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -113,4 +135,29 @@ func run(logger *slog.Logger) error {
 
 	wg.Wait()
 	return runErr
+}
+
+func runUserSheetsSyncLoop(ctx context.Context, store *db.Store, worker *sheetsync.Worker, interval time.Duration, logger *slog.Logger) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			users, err := store.ListUsersWithSheetURL(ctx)
+			if err != nil {
+				logger.Error("list users for scheduled sync failed", "err", err)
+				continue
+			}
+			for _, u := range users {
+				csvURL, err := sheetsync.NormalizeSheetURL(u.SheetURL, u.SheetTab)
+				if err != nil || csvURL == "" {
+					continue
+				}
+				userCtx := db.WithUserID(ctx, u.ID)
+				_, _ = worker.RunOnceWithSource(userCtx, &sheetsync.CSVSource{URL: csvURL})
+			}
+		}
+	}
 }

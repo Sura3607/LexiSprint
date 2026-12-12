@@ -119,6 +119,7 @@ func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (w
 		return 0, "", errors.New("db: upsert word: empty source_key")
 	}
 	w = normalizeWordDefaults(w)
+	userID := UserIDFromContext(ctx)
 
 	var existing Word
 	err = tx.QueryRowContext(ctx, `
@@ -126,7 +127,7 @@ func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (w
 		       meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi,
 		       COALESCE(sheet_row_num, 0), sheet_updated_at
 		FROM words
-		WHERE source_key = ?`, w.SourceKey).Scan(
+		WHERE user_id = ? AND source_key = ?`, userID, w.SourceKey).Scan(
 		&existing.ID, &existing.Term, &existing.Phonetic, &existing.PartOfSpeech, &existing.CEFRLevel, &existing.Category,
 		&existing.MeaningVI, &existing.ExampleEN, &existing.ExampleVI, &existing.ScenarioJSON, &existing.TilesJSON, &existing.NoteVI,
 		&existing.SheetRowNum, &existing.SheetUpdatedAt,
@@ -138,10 +139,10 @@ func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (w
 		}
 		res, err := tx.ExecContext(ctx, `
 			INSERT INTO words (
-				source_key, term, phonetic, part_of_speech, cefr_level, category,
+				user_id, source_key, term, phonetic, part_of_speech, cefr_level, category,
 				meaning_vi, example_en, example_vi, scenario_json, tiles_json, note_vi, sheet_row_num, sheet_updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), ?)`,
-			w.SourceKey, w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0), ?)`,
+			userID, w.SourceKey, w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
 			w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI, w.SheetRowNum, w.SheetUpdatedAt,
 		)
 		if err != nil {
@@ -177,10 +178,10 @@ func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (w
 		SET term = ?, phonetic = ?, part_of_speech = ?, cefr_level = ?, category = ?,
 		    meaning_vi = ?, example_en = ?, example_vi = ?, scenario_json = ?, tiles_json = ?, note_vi = ?,
 		    sheet_row_num = NULLIF(?, 0), sheet_updated_at = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?`,
+		WHERE id = ? AND user_id = ?`,
 		w.Term, w.Phonetic, w.PartOfSpeech, w.CEFRLevel, w.Category,
 		w.MeaningVI, w.ExampleEN, w.ExampleVI, w.ScenarioJSON, w.TilesJSON, w.NoteVI,
-		w.SheetRowNum, w.SheetUpdatedAt, existing.ID,
+		w.SheetRowNum, w.SheetUpdatedAt, existing.ID, userID,
 	); err != nil {
 		return 0, "", fmt.Errorf("db: update word: %w", err)
 	}
@@ -189,11 +190,12 @@ func upsertWordTx(ctx context.Context, tx *sql.Tx, w Word, todayLocal string) (w
 
 // GetWordByID returns a single word joined with its SRS state, or sql.ErrNoRows if missing.
 func (s *Store) GetWordByID(ctx context.Context, id int64) (*WordWithSRS, error) {
+	userID := UserIDFromContext(ctx)
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+wordWithSRSSelectColumns+`
 		FROM words w
 		JOIN srs_state s ON s.word_id = w.id
-		WHERE w.id = ?`, id,
+		WHERE w.id = ? AND w.user_id = ?`, id, userID,
 	)
 	item, err := scanWordWithSRS(row)
 	if err != nil {
@@ -204,8 +206,9 @@ func (s *Store) GetWordByID(ctx context.Context, id int64) (*WordWithSRS, error)
 
 // ListWords returns paginated words matching f and the total matching row count before pagination.
 func (s *Store) ListWords(ctx context.Context, f WordFilter) ([]WordWithSRS, int, error) {
-	where := []string{"1=1"}
-	var args []any
+	userID := UserIDFromContext(ctx)
+	where := []string{"w.user_id = ?"}
+	args := []any{userID}
 
 	if f.Box != nil {
 		where = append(where, "s.box = ?")
@@ -253,13 +256,16 @@ func (s *Store) ListWords(ctx context.Context, f WordFilter) ([]WordWithSRS, int
 	return items, total, nil
 }
 
-// ListAllWordsWithSRS returns every word joined with its SRS state, ordered by word ID.
+// ListAllWordsWithSRS returns every word joined with its SRS state for the active user, ordered by word ID.
 func (s *Store) ListAllWordsWithSRS(ctx context.Context) ([]WordWithSRS, error) {
+	userID := UserIDFromContext(ctx)
 	return s.queryWordsWithSRS(ctx,
 		`SELECT `+wordWithSRSSelectColumns+`
 		FROM words w
 		JOIN srs_state s ON s.word_id = w.id
+		WHERE w.user_id = ?
 		ORDER BY w.id ASC`,
+		userID,
 	)
 }
 
@@ -286,6 +292,7 @@ func (s *Store) queryWordsWithSRS(ctx context.Context, query string, args ...any
 
 // GetStatsSummary computes due counts, box distribution, daily completion, completed dates, and last sync status.
 func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSummary, error) {
+	userID := UserIDFromContext(ctx)
 	summary := StatsSummary{
 		BoxDistribution: map[int]int{0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
 		CompletedDates:  make([]string, 0),
@@ -293,11 +300,13 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT
-			COALESCE(SUM(CASE WHEN box = 0 THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN box IN (1, 2) AND next_review_at <= ? THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN box >= 3 AND next_review_at <= ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN s.box = 0 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN s.box IN (1, 2) AND s.next_review_at <= ? THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN s.box >= 3 AND s.next_review_at <= ? THEN 1 ELSE 0 END), 0),
 			COUNT(*)
-		FROM srs_state`, todayLocal, todayLocal,
+		FROM srs_state s
+		JOIN words w ON w.id = s.word_id
+		WHERE w.user_id = ?`, todayLocal, todayLocal, userID,
 	).Scan(
 		&summary.DueCounts.New,
 		&summary.DueCounts.Unmastered,
@@ -307,7 +316,12 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 		return StatsSummary{}, fmt.Errorf("db: query due counts: %w", err)
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT box, COUNT(*) FROM srs_state GROUP BY box`)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT s.box, COUNT(*)
+		FROM srs_state s
+		JOIN words w ON w.id = s.word_id
+		WHERE w.user_id = ?
+		GROUP BY s.box`, userID)
 	if err != nil {
 		return StatsSummary{}, fmt.Errorf("db: query box distribution: %w", err)
 	}
@@ -325,8 +339,8 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 
 	var completedInt int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM daily_stats WHERE local_date = ? AND sprints_completed > 0)`,
-		todayLocal,
+		`SELECT EXISTS(SELECT 1 FROM daily_stats WHERE user_id = ? AND local_date = ? AND sprints_completed > 0)`,
+		userID, todayLocal,
 	).Scan(&completedInt); err != nil {
 		return StatsSummary{}, fmt.Errorf("db: query completed_today: %w", err)
 	}
@@ -347,13 +361,14 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 	return summary, nil
 }
 
-// GetSyncState returns the persisted singleton sync checkpoint, or a zero SyncState if none exists yet.
+// GetSyncState returns the persisted sync checkpoint for the active user, or a zero SyncState if none exists yet.
 func (s *Store) GetSyncState(ctx context.Context) (SyncState, error) {
+	userID := UserIDFromContext(ctx)
 	var st SyncState
 	err := s.db.QueryRowContext(ctx, `
 		SELECT last_csv_hash, last_query_key, last_sheet_updated_at, last_synced_row_count, last_full_sync_at
 		FROM sync_state
-		WHERE id = 1`,
+		WHERE user_id = ?`, userID,
 	).Scan(
 		&st.LastCSVHash,
 		&st.LastQueryKey,
@@ -370,19 +385,21 @@ func (s *Store) GetSyncState(ctx context.Context) (SyncState, error) {
 	return st, nil
 }
 
-// SaveSyncState persists the singleton sync checkpoint row (id = 1).
+// SaveSyncState persists the sync checkpoint row for the active user.
 func (s *Store) SaveSyncState(ctx context.Context, st SyncState) error {
+	userID := UserIDFromContext(ctx)
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO sync_state (
-			id, last_csv_hash, last_query_key, last_sheet_updated_at, last_synced_row_count, last_full_sync_at, updated_at
-		) VALUES (1, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(id) DO UPDATE SET
+			user_id, last_csv_hash, last_query_key, last_sheet_updated_at, last_synced_row_count, last_full_sync_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		ON CONFLICT(user_id) DO UPDATE SET
 			last_csv_hash = excluded.last_csv_hash,
 			last_query_key = excluded.last_query_key,
 			last_sheet_updated_at = excluded.last_sheet_updated_at,
 			last_synced_row_count = excluded.last_synced_row_count,
 			last_full_sync_at = excluded.last_full_sync_at,
 			updated_at = CURRENT_TIMESTAMP`,
+		userID,
 		st.LastCSVHash,
 		st.LastQueryKey,
 		st.LastSheetUpdatedAt,

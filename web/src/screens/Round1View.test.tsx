@@ -416,25 +416,38 @@ describe('Round1View & SprintScreen', () => {
       last_sync: null,
     };
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(summary), { status: 200 })
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            error: { code: 'INSUFFICIENT_WORDS', message: 'Cần ít nhất 4 từ để học.' },
-          }),
-          { status: 422 }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(makeSession()), { status: 200 })
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify(summary), { status: 200 })
-      );
+    let startCalls = 0;
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ auth_mode: 'local', authenticated: true, user: null }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url === '/api/stats/summary') {
+        return Promise.resolve(new Response(JSON.stringify(summary), { status: 200 }));
+      }
+      if (url === '/api/session/start') {
+        startCalls += 1;
+        if (startCalls === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                error: { code: 'INSUFFICIENT_WORDS', message: 'Cần ít nhất 4 từ để học.' },
+              }),
+              { status: 422 }
+            )
+          );
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify(makeSession()), { status: 200 })
+        );
+      }
+      return Promise.resolve(new Response('{}', { status: 200 }));
+    });
 
     vi.stubGlobal('fetch', fetchMock);
 
@@ -462,6 +475,10 @@ describe('Round1View & SprintScreen', () => {
     expect(
       await screen.findByRole('navigation', { name: 'Điều hướng chính' })
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/stats/summary',
+      expect.anything()
+    );
+    expect(startCalls).toBe(2);
   });
 });

@@ -30,7 +30,8 @@
     "ariaLabel": "Điều hướng chính",
     "today": "Hôm nay",
     "words": "Kho từ",
-    "progress": "Tiến độ"
+    "progress": "Tiến độ",
+    "settings": "Cài đặt"
   },
   "auth": {
     "ariaLabel": "Mở khóa ứng dụng",
@@ -39,7 +40,14 @@
     "placeholder": "Nhập passcode...",
     "submit": "Mở khóa",
     "emptyError": "Vui lòng nhập mã truy cập.",
-    "invalidError": "Mã truy cập không đúng hoặc đã hết hạn. Vui lòng thử lại."
+    "invalidError": "Mã truy cập không đúng hoặc đã hết hạn. Vui lòng thử lại.",
+    "googleAriaLabel": "Đăng nhập bằng Google",
+    "googleTitle": "Đăng nhập để bắt đầu Sprint",
+    "googleSubtitle": "Mỗi tài khoản Google có kho từ vựng, chuỗi ngày học và link Google Sheet riêng.",
+    "googleButton": "Tiếp tục với Google",
+    "googleFootnote": "Chỉ sử dụng email & tên hiển thị để tách dữ liệu học tập của bạn.",
+    "googleErrorGeneric": "Đăng nhập Google không thành công. Vui lòng thử lại.",
+    "googleErrorNotAllowed": "Email này chưa được cấp quyền truy cập."
   },
   "errors": {
     "loadStats": "Không thể tải dữ liệu thống kê.",
@@ -189,5 +197,38 @@
     "stageUp": "Lên bậc!",
     "stageDown": "Ôn lại từ đầu",
     "stageSame": "Giữ nguyên"
+  },
+  "settings": {
+    "ariaLabel": "Cài đặt tài khoản và Google Sheet",
+    "badge": "Cài đặt",
+    "title": "Tài khoản & Nguồn từ vựng",
+    "accountTitle": "Tài khoản của bạn",
+    "localModeBadge": "Chế độ cục bộ (Local)",
+    "logout": "Đăng xuất",
+    "loggingOut": "Đang đăng xuất...",
+    "sheetTitle": "Liên kết Google Sheet",
+    "sheetDesc": "Dán đường dẫn Google Sheet cá nhân của bạn (dạng /edit hoặc /view đều được). Hệ thống chỉ đọc 1 chiều, không bao giờ ghi đè Sheet của bạn.",
+    "sheetUrlLabel": "Link Google Sheet",
+    "sheetUrlPlaceholder": "https://docs.google.com/spreadsheets/d/.../edit?usp=sharing",
+    "sheetTabLabel": "Tên trang tính (Tab)",
+    "sheetTabPlaceholder": "Inbox",
+    "saveAndSync": "Lưu & Đồng bộ ngay",
+    "saving": "Đang lưu...",
+    "savedSuccess": "Đã lưu link Google Sheet và đồng bộ xong!",
+    "savedOnlySuccess": "Đã lưu cài đặt Google Sheet.",
+    "saveError": "Không thể lưu cài đặt Google Sheet.",
+    "guideTitle": "Hướng dẫn thiết lập trong 4 bước",
+    "guideSubtitle": "Tự tạo kho từ vựng tiếng Anh B1+–B2 với Gemini & Google Sheets miễn phí.",
+    "step1Title": "1. Tải file Template mẫu (.csv)",
+    "step1Desc": "Tải file mẫu chuẩn 14 cột (A:N) kèm vài từ mẫu. Mở Google Sheets mới → chọn Tệp (File) → Nhập (Import) → Tải lên file này, và giữ tên tab là Inbox.",
+    "downloadTemplate": "Tải Template (.csv)",
+    "step2Title": "2. Setup Gemini để thêm từ vựng mới",
+    "step2Desc": "Sao chép Prompt mẫu bên dưới dán vào Gemini (hoặc tạo Gem riêng). Mỗi khi gặp từ/cụm từ hay, chỉ cần nhắn từ đó cho Gemini rồi dán kết quả vào cuối Sheet.",
+    "copyPrompt": "Sao chép Prompt Gemini",
+    "copiedPrompt": "Đã sao chép Prompt!",
+    "step3Title": "3. Mở chia sẻ chỉ đọc (Read-only)",
+    "step3Desc": "Trong Google Sheets, bấm Chia sẻ (Share) → Quyền truy cập chung → chọn \"Bất kỳ ai có đường liên kết\" (Anyone with the link) với quyền \"Người xem\" (Viewer).",
+    "step4Title": "4. Dán link vào ô bên cạnh & Đồng bộ",
+    "step4Desc": "Bấm Sao chép đường liên kết (Copy link), dán vào ô Link Google Sheet rồi nhấn \"Lưu & Đồng bộ ngay\" để nạp từ vào LexiSprint."
   }
 }
