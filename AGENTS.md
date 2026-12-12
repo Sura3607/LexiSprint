@@ -21,6 +21,8 @@ Always check the relevant spec before implementing or modifying a subsystem:
 - UI design brief & PWA constraints: `specs/04-ui-design-brief.md`
 - System architecture: `docs/architecture.md`
 - Development & TDD workflow: `docs/develop.md`
+- Git branching, squash-only PRs & version tagging: `docs/git-workflow.md`
+- Tag-based CD, environments, stop & daily monitor workflows: `docs/deploy-workflow.md`
 - Deployment targets (Fly.io, VPS+Caddy, Railway/Render): `docs/deployment.md`
 
 If code and specs diverge, update the spec in the same change (or ask the user if it's a product decision).

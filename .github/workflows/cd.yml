@@ -76,7 +76,7 @@ jobs:
           else
             TAG=$(git tag --list "$PATTERN" --sort=-v:refname | head -n1 || true)
             if [ -z "$TAG" ]; then
-              echo "::error::No matching tag found for '$TARGET_ENV' (pattern: $PATTERN). Run the 'Create Tag' workflow first."
+              echo "::error::No matching tag found for '$TARGET_ENV' (pattern: $PATTERN). Create and push a tag manually first (see docs/git-workflow.md)."
               exit 1
             fi
           fi

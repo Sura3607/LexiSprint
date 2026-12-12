@@ -38,7 +38,7 @@ Deployment is **never** triggered automatically on push to `main`. Instead, Lexi
 
 Version numbering: `<major>` (big update) `.` `<minor>` (routine improve) `.` `<patch>` (bug / docs / hotfix).
 
-1. **Create a tag:** Run **GitHub → Actions → Create Version Tag (Test / Release) → Run workflow** (choose `test` or `release` and `major` / `minor` / `patch`).
+1. **Create a tag manually:** Follow `docs/git-workflow.md` (`git tag -a test-v0.1.0 -m "..." && git push origin test-v0.1.0`).
 2. **Deploy:** Run **GitHub → Actions → CD — Deploy to Fly.io (By Tag) → Run workflow**, choose `test` or `release` (automatically picks the latest matching tag, or specify an older tag to roll back).
 3. **PR Policy:** Repository enforces **Squash and merge** for all PRs into `main` so any PR can be cleanly reverted in one step.
 
