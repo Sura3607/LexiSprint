@@ -34,15 +34,19 @@ Deployments never pull raw `main` commits automatically; they deploy strictly fr
 - **`MINOR` (`0.Y.0`)** — Routine improvements, enhancements, or incremental features.
 - **`PATCH` (`0.0.Z`)** — Bug fixes, hotfixes, or documentation updates.
 
-### Who Tags & How to Tag
-- **Who:** Repository owner / release manager (or an AI agent when explicitly asked) after PRs are merged into `main`.
-- **Option A — 1-Click GitHub Actions (Recommended):**
-  1. Open **GitHub → Actions → `Create Version Tag (Test / Release)` → Run workflow**.
-  2. Pick `environment` (`test` or `release`) and `bump` (`patch`, `minor`, or `major`).
-  3. The workflow automatically computes the next tag from the latest matching tag on `main` and pushes it.
-- **Option B — Local Git CLI:**
+### Who Tags & How to Tag (Manual Only)
+- **Who:** Repository owner (or an AI coding agent when explicitly requested by the user) after PRs are squash-merged into `main`.
+- **Rule:** Tags are created **manually** — never via an automated GitHub Action. Always inspect existing tags first so the next version follows `MAJOR.MINOR.PATCH` accurately:
   ```bash
   git checkout main && git pull origin main
+  git tag --list "test-v*" --sort=-v:refname | head -n 5
+  git tag --list "v*" --sort=-v:refname | head -n 5
+
+  # Example: create & push next Test tag (patch bump)
   git tag -a test-v0.1.1 -m "Fix audio playback on Edge"
   git push origin test-v0.1.1
+
+  # Example: create & push a Release tag
+  git tag -a v0.1.0 -m "Initial production release"
+  git push origin v0.1.0
   ```
