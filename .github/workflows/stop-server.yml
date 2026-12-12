@@ -1,0 +1,77 @@
+name: CD — Stop Server (Fly.io)
+
+# Manually stop or scale-to-zero a Fly.io environment when not in use.
+# SQLite data on the Persistent Volume is preserved.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Which environment to stop"
+        required: true
+        type: choice
+        default: test
+        options:
+          - test
+          - release
+          - all
+      mode:
+        description: "stop = pause machines (auto-wakes on HTTP visit); scale-zero = remove machines completely until next deploy"
+        required: true
+        type: choice
+        default: scale-zero
+        options:
+          - scale-zero
+          - stop
+
+jobs:
+  stop:
+    name: Stop ${{ inputs.environment }} (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Stop selected Fly.io environment(s)
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          STOP_MODE: ${{ inputs.mode }}
+          RELEASE_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TEST_TOKEN: ${{ secrets.FLY_API_TOKEN_TEST }}
+        run: |
+          set -euo pipefail
+
+          stop_app() {
+            local app_name="$1"
+            local token="$2"
+            if [ -z "$token" ]; then
+              echo "::warning::Token for $app_name is not set; skipping."
+              return 0
+            fi
+            export FLY_API_TOKEN="$token"
+
+            echo "=== Processing $app_name (mode: $STOP_MODE) ==="
+            if [ "$STOP_MODE" = "scale-zero" ]; then
+              flyctl scale count 0 --app "$app_name" --yes || true
+              echo "- **$app_name**: scaled to 0 machines (will stay completely off until next deploy; SQLite volume preserved)." >> "$GITHUB_STEP_SUMMARY"
+            else
+              IDS=$(flyctl machine list --app "$app_name" --json | jq -r '.[] | select(.state == "started") | .id')
+              if [ -z "$IDS" ]; then
+                echo "No running machines in $app_name."
+                echo "- **$app_name**: no started machines found." >> "$GITHUB_STEP_SUMMARY"
+              else
+                for id in $IDS; do
+                  echo "Stopping machine $id in $app_name..."
+                  flyctl machine stop "$id" --app "$app_name"
+                done
+                echo "- **$app_name**: stopped running machines (auto-wakes if URL is visited)." >> "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          }
+
+          echo "## Fly.io Stop Summary" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TARGET_ENV" = "test" ] || [ "$TARGET_ENV" = "all" ]; then
+            stop_app "lexisprint-test" "$TEST_TOKEN"
+          fi
+          if [ "$TARGET_ENV" = "release" ] || [ "$TARGET_ENV" = "all" ]; then
+            stop_app "lexisprint" "$RELEASE_TOKEN"
+          fi

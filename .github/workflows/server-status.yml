@@ -1,0 +1,56 @@
+name: Monitor — Daily Server Status
+
+# Runs once daily at 08:00 Asia/Ho_Chi_Minh (01:00 UTC) and on manual trigger.
+# Uses Fly API only (does NOT send HTTP requests to app URLs, so stopped machines stay asleep).
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  track:
+    name: Check Fly.io Environments
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Inspect running machines & volumes
+        env:
+          RELEASE_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TEST_TOKEN: ${{ secrets.FLY_API_TOKEN_TEST }}
+        run: |
+          set -euo pipefail
+
+          {
+            echo "## LexiSprint Daily Server Tracking"
+            echo ""
+            echo "| Environment | App | URL | Machines (Started / Total) | Volumes | States |"
+            echo "|---|---|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          check_app() {
+            local label="$1"
+            local app_name="$2"
+            local token="$3"
+
+            if [ -z "$token" ]; then
+              echo "| $label | \`$app_name\` | https://${app_name}.fly.dev | token missing | - | - |" >> "$GITHUB_STEP_SUMMARY"
+              return 0
+            fi
+
+            export FLY_API_TOKEN="$token"
+            MACHINES_JSON=$(flyctl machine list --app "$app_name" --json 2>/dev/null || echo "[]")
+            VOLUMES_JSON=$(flyctl volumes list --app "$app_name" --json 2>/dev/null || echo "[]")
+
+            TOTAL_M=$(echo "$MACHINES_JSON" | jq 'length')
+            STARTED_M=$(echo "$MACHINES_JSON" | jq '[.[] | select(.state == "started")] | length')
+            STATES=$(echo "$MACHINES_JSON" | jq -r 'if length == 0 then "none (0 machines)" else ([.[] | "\(.id[0:8]):\(.state)"] | join(", ")) end')
+            VOL_INFO=$(echo "$VOLUMES_JSON" | jq -r 'if length == 0 then "none" else ([.[] | "\(.name) (\(.size_gb)GB)"] | join(", ")) end')
+
+            echo "[$label] $app_name -> started=$STARTED_M/$TOTAL_M states=$STATES volumes=$VOL_INFO"
+            echo "| **$label** | \`$app_name\` | https://${app_name}.fly.dev | **${STARTED_M}** / ${TOTAL_M} | ${VOL_INFO} | \`${STATES}\` |" >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          check_app "Test" "lexisprint-test" "$TEST_TOKEN"
+          check_app "Release" "lexisprint" "$RELEASE_TOKEN"
