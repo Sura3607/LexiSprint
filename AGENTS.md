@@ -34,7 +34,8 @@ If code and specs diverge, update the spec in the same change (or ask the user i
   - Build into a **single self-contained binary** that embeds compiled frontend assets from `web/dist` via `web/embed.go`.
 - **Database:** SQLite in **WAL mode** (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`).
   - Prefer pure-Go SQLite (`modernc.org/sqlite`) so cross-compilation and minimal Docker builds require no CGO.
-  - Keep schema changes in numbered SQL migration files under `internal/db/migrations/`.
+  - Keep schema changes in numbered SQL migration files under `internal/db/migrations/` (embedded via `embed.FS` and auto-applied on startup in `internal/db/db.go`).
+  - **Additive-only migrations:** prefer `CREATE TABLE` and `ADD COLUMN` (with safe defaults); avoid dropping or renaming active columns so rolling back to an older Git tag remains compatible with the live SQLite file.
   - All date calculations for **Daily Streak** and **SRS due dates** must use the configured user timezone (`APP_TIMEZONE`, default `Asia/Ho_Chi_Minh`), never raw server UTC.
 - **Data Sync:** Strictly **1-way** from Google Sheets → SQLite.
   - Never write learning progress back to Google Sheets.

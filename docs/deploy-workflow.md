@@ -37,6 +37,11 @@ Each environment has its own isolated SQLite database volume and its own Fly dep
 2. Choose `environment` (`test` or `release`).
 3. Enter the previous known-good tag (e.g. `test-v0.1.0` or `v0.1.0`) in the `tag` input → click **Run workflow**.
 
+### SQLite Migration Safety
+- Migrations under `internal/db/migrations/` are embedded into the Go binary (`embed.FS`) and applied automatically on boot (`internal/db/db.go`).
+- **Additive-only rule:** Always prefer `CREATE TABLE` and `ADD COLUMN` with defaults — avoid dropping or renaming live columns so rolling back to a previous tag stays backward-compatible with the SQLite database.
+- **Volume snapshots:** Fly.io automatically takes daily snapshots (5-day retention) for both `lexisprint_data` and `lexisprint_test_data` volumes for disaster recovery.
+
 ---
 
 ## 4. Secrets Separation
