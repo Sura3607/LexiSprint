@@ -34,7 +34,7 @@ When a word is evaluated during a sprint (evaluated once per word per sprint bas
 ### 1.3 Retention Check (Ôn chống quên)
 
 - Purpose: Prevent long-term decay of mastered words.
-- Selection rule: In each sprint, pull **1–2 random words** where `box >= 3` AND `next_review_at <= now` (if none are due, optionally pick up to 1 oldest-reviewed word from `box >= 3` whose last review was ≥ 7 days ago).
+- Selection rule: In each sprint, pull up to `MaxRetention` (`1`–`2`) random words where `box >= 3` AND `next_review_at <= now` (if none are due, optionally pick up to 1 oldest-reviewed word from `box >= 3` whose last review was ≥ 7 days ago).
 - Tagged as `source = "retention_check"` in the session payload.
 
 ---

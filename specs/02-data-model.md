@@ -49,22 +49,6 @@ Stores vocabulary items synced from Google Sheets (1-way).
 | `mistake_count` | `INTEGER NOT NULL DEFAULT 0` | Lifetime missed count (used for priority) |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
-### 2.8 `users`
-Multi-user account & preferences table (added in `003_multi_user_google_auth.sql`, extended in `004_daily_sprint_pace.sql`). Local/single-user mode uses the seeded row `id = 1` (`google_sub = 'local'`).
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Internal user ID (`1` for default local user) |
-| `google_sub` | `TEXT NOT NULL UNIQUE` | Google OAuth `sub` or `'local'` |
-| `email` | `TEXT NOT NULL DEFAULT ''` | User email |
-| `name` | `TEXT NOT NULL DEFAULT ''` | Display name |
-| `avatar_url` | `TEXT NOT NULL DEFAULT ''` | Profile image URL |
-| `sheet_url` | `TEXT NOT NULL DEFAULT ''` | User-configured Google Sheet URL |
-| `sheet_tab` | `TEXT NOT NULL DEFAULT 'Inbox'` | Target Sheet tab name |
-| `daily_pace` | `TEXT NOT NULL DEFAULT 'medium'` | Daily sprint pace preset: `'low'`, `'medium'`, or `'high'` (added in `004_daily_sprint_pace.sql`) |
-| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-
 ### 2.3 `sessions`
 Tracks each daily sprint session.
 
@@ -106,22 +90,6 @@ Aggregated per local calendar day for fast streak & dashboard queries.
 | `words_reviewed` | `INTEGER NOT NULL DEFAULT 0` | |
 | `total_score` | `INTEGER NOT NULL DEFAULT 0` | |
 | `total_duration_seconds` | `INTEGER NOT NULL DEFAULT 0` | |
-| `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
-
-### 2.8 `users`
-Multi-user account & preferences table (added in `003_multi_user_google_auth.sql`, extended in `004_daily_sprint_pace.sql`). Local/single-user mode uses the seeded row `id = 1` (`google_sub = 'local'`).
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Internal user ID (`1` for default local user) |
-| `google_sub` | `TEXT NOT NULL UNIQUE` | Google OAuth `sub` or `'local'` |
-| `email` | `TEXT NOT NULL DEFAULT ''` | User email |
-| `name` | `TEXT NOT NULL DEFAULT ''` | Display name |
-| `avatar_url` | `TEXT NOT NULL DEFAULT ''` | Profile image URL |
-| `sheet_url` | `TEXT NOT NULL DEFAULT ''` | User-configured Google Sheet URL |
-| `sheet_tab` | `TEXT NOT NULL DEFAULT 'Inbox'` | Target Sheet tab name |
-| `daily_pace` | `TEXT NOT NULL DEFAULT 'medium'` | Daily sprint pace preset: `'low'`, `'medium'`, or `'high'` (added in `004_daily_sprint_pace.sql`) |
-| `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
 ### 2.6 `sync_runs`
