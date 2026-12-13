@@ -829,3 +829,274 @@ func TestEdgeCases_ValidationTimezoneAndPagination(t *testing.T) {
 		t.Errorf("negative offset = %d, want 400 INVALID_REQUEST", badOffset.Code)
 	}
 }
+
+func seedCompletedDay(t *testing.T, store *db.Store, userID int64, localDate string) {
+	t.Helper()
+	if _, err := store.DB().Exec(`
+		INSERT INTO daily_stats (user_id, local_date, sprints_completed, words_reviewed, total_score, total_duration_seconds)
+		VALUES (?, ?, 1, 5, 100, 120)
+		ON CONFLICT(user_id, local_date) DO UPDATE SET sprints_completed = sprints_completed + 1`,
+		userID, localDate,
+	); err != nil {
+		t.Fatalf("seedCompletedDay(%d, %s): %v", userID, localDate, err)
+	}
+}
+
+func completeOneWordSprint(t *testing.T, router http.Handler, wordID int64) map[string]any {
+	t.Helper()
+	startRec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": false}, nil)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start status = %d (%s)", startRec.Code, startRec.Body.String())
+	}
+	var startBody struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(startRec.Body.Bytes(), &startBody); err != nil {
+		t.Fatalf("unmarshal start: %v", err)
+	}
+	ansRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id":       wordID,
+		"round":         1,
+		"question_type": "mcq_vi",
+		"is_correct":    true,
+		"response_ms":   400,
+	}, nil)
+	if ansRec.Code != http.StatusOK {
+		t.Fatalf("answer status = %d (%s)", ansRec.Code, ansRec.Body.String())
+	}
+	compRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/complete", map[string]any{
+		"duration_seconds": 60,
+	}, nil)
+	if compRec.Code != http.StatusOK {
+		t.Fatalf("complete status = %d (%s)", compRec.Code, compRec.Body.String())
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(compRec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("unmarshal complete: %v", err)
+	}
+	return raw
+}
+
+func TestStatsSummary_StreakFreezeFieldsAndSettlement(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	now := time.Date(2026, 12, 9, 3, 30, 0, 0, loc)
+
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      func() time.Time { return now },
+	})
+
+	// 1. Fresh DB: frozen_dates is [] (never null), freeze fields present.
+	rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stats status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"frozen_dates":[]`) {
+		t.Fatalf("expected non-null empty frozen_dates array in JSON, got %s", rec.Body.String())
+	}
+	var body struct {
+		CurrentStreak    int      `json:"current_streak"`
+		LongestStreak    int      `json:"longest_streak"`
+		StreakFreezes    int      `json:"streak_freezes"`
+		MaxStreakFreezes int      `json:"max_streak_freezes"`
+		FrozenDates      []string `json:"frozen_dates"`
+		RecentFreezeDate string   `json:"recent_freeze_date"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if body.StreakFreezes != 0 || body.MaxStreakFreezes != 2 || body.RecentFreezeDate != "" || len(body.FrozenDates) != 0 {
+		t.Fatalf("unexpected initial freeze summary: %+v", body)
+	}
+
+	// 2. Seed 7 completed days (Dec 1..7) and 1 freeze earned at milestone 7.
+	for d := 1; d <= 7; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	if err := store.UpdateUserFreezeState(ctx, db.DefaultLocalUserID, 1, 7); err != nil {
+		t.Fatalf("UpdateUserFreezeState: %v", err)
+	}
+
+	// Before 04:00 on Dec 9: Dec 8 is NOT settled yet, so freeze is NOT consumed.
+	recBefore4 := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if recBefore4.Code != http.StatusOK {
+		t.Fatalf("stats before 04:00 status = %d", recBefore4.Code)
+	}
+	_ = json.Unmarshal(recBefore4.Body.Bytes(), &body)
+	if body.StreakFreezes != 1 || len(body.FrozenDates) != 0 || body.RecentFreezeDate != "" {
+		t.Fatalf("expected no consumption before 04:00, got %+v", body)
+	}
+
+	// At 04:00 on Dec 9: Dec 8 is settled, 1 freeze consumed, streak preserved at 7.
+	now = time.Date(2026, 12, 9, 4, 0, 0, 0, loc)
+	recAfter4 := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if recAfter4.Code != http.StatusOK {
+		t.Fatalf("stats after 04:00 status = %d", recAfter4.Code)
+	}
+	_ = json.Unmarshal(recAfter4.Body.Bytes(), &body)
+	if body.StreakFreezes != 0 || body.MaxStreakFreezes != 2 || body.CurrentStreak != 7 || body.LongestStreak != 7 {
+		t.Fatalf("unexpected stats after settlement: %+v", body)
+	}
+	if len(body.FrozenDates) != 1 || body.FrozenDates[0] != "2026-12-08" || body.RecentFreezeDate != "2026-12-08" {
+		t.Fatalf("expected Dec 8 frozen and recent_freeze_date, got %+v", body)
+	}
+
+	// Idempotent double call at 09:00 does not consume again or duplicate.
+	now = time.Date(2026, 12, 9, 9, 0, 0, 0, loc)
+	recRepeat := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if recRepeat.Code != http.StatusOK {
+		t.Fatalf("stats repeat status = %d", recRepeat.Code)
+	}
+	_ = json.Unmarshal(recRepeat.Body.Bytes(), &body)
+	if body.StreakFreezes != 0 || len(body.FrozenDates) != 1 || body.CurrentStreak != 7 {
+		t.Fatalf("expected idempotent repeat stats, got %+v", body)
+	}
+}
+
+func TestSessionComplete_FreezeMilestoneAndCap(t *testing.T) {
+	store := openTestStore(t)
+	wordIDs := seedTestWords(t, store, "2026-12-01", 8)
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, loc)
+
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      func() time.Time { return now },
+	})
+
+	// Seed days 1..6; completing day 7 reaches streak 7 and awards freeze #1.
+	for d := 1; d <= 6; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	res7 := completeOneWordSprint(t, router, wordIDs[0])
+	if res7["current_streak"] != float64(7) || res7["streak_freezes"] != float64(1) ||
+		res7["max_streak_freezes"] != float64(2) || res7["freeze_earned_today"] != true {
+		t.Fatalf("day 7 complete = %+v, want streak=7 freezes=1 max=2 earned=true", res7)
+	}
+
+	// Second sprint same day does NOT double-award.
+	res7b := completeOneWordSprint(t, router, wordIDs[0])
+	if res7b["streak_freezes"] != float64(1) || res7b["freeze_earned_today"] != false {
+		t.Fatalf("day 7 second sprint = %+v, want freezes=1 earned=false", res7b)
+	}
+
+	// Complete days 8..13, then complete day 14 via API -> awards freeze #2.
+	for d := 8; d <= 13; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	now = time.Date(2026, 12, 14, 10, 0, 0, 0, loc)
+	res14 := completeOneWordSprint(t, router, wordIDs[0])
+	if res14["current_streak"] != float64(14) || res14["streak_freezes"] != float64(2) || res14["freeze_earned_today"] != true {
+		t.Fatalf("day 14 complete = %+v, want streak=14 freezes=2 earned=true", res14)
+	}
+
+	// Complete days 15..20, then complete day 21 via API -> capped at 2, earned=false.
+	for d := 15; d <= 20; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	now = time.Date(2026, 12, 21, 10, 0, 0, 0, loc)
+	res21 := completeOneWordSprint(t, router, wordIDs[0])
+	if res21["current_streak"] != float64(21) || res21["streak_freezes"] != float64(2) || res21["freeze_earned_today"] != false {
+		t.Fatalf("day 21 complete = %+v, want streak=21 freezes=2 earned=false", res21)
+	}
+}
+
+func TestLazySettlementOnSessionEndpointsAndAllUsersLoop(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	wordIDs := seedTestWords(t, store, "2026-12-01", 8)
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, loc)
+
+	// Local user had 7-day streak (Dec 1..7) with 1 freeze and missed Dec 8.
+	for d := 1; d <= 7; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	if err := store.UpdateUserFreezeState(ctx, db.DefaultLocalUserID, 1, 7); err != nil {
+		t.Fatalf("UpdateUserFreezeState(local): %v", err)
+	}
+
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      func() time.Time { return now },
+	})
+
+	// Calling POST /api/session/start lazily settles Dec 8 before starting.
+	startRec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", nil, nil)
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("start status = %d (%s)", startRec.Code, startRec.Body.String())
+	}
+	var startBody struct {
+		SessionID string `json:"session_id"`
+	}
+	_ = json.Unmarshal(startRec.Body.Bytes(), &startBody)
+
+	frozenLocal, err := store.ListFrozenDates(ctx)
+	if err != nil {
+		t.Fatalf("ListFrozenDates: %v", err)
+	}
+	if len(frozenLocal) != 1 || frozenLocal[0] != "2026-12-08" {
+		t.Fatalf("expected lazy settlement on session start to freeze 2026-12-08, got %v", frozenLocal)
+	}
+
+	// Completing the sprint on Dec 9 bridges across frozen Dec 8 -> streak becomes 8.
+	ansRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/answer", map[string]any{
+		"word_id": wordIDs[0], "round": 1, "question_type": "mcq_vi", "is_correct": true, "response_ms": 300,
+	}, nil)
+	if ansRec.Code != http.StatusOK {
+		t.Fatalf("answer status = %d", ansRec.Code)
+	}
+	compRec := doJSONRequest(t, router, http.MethodPost, "/api/session/"+startBody.SessionID+"/complete", map[string]any{
+		"duration_seconds": 60,
+	}, nil)
+	if compRec.Code != http.StatusOK {
+		t.Fatalf("complete status = %d", compRec.Code)
+	}
+	var compBody map[string]any
+	_ = json.Unmarshal(compRec.Body.Bytes(), &compBody)
+	if compBody["current_streak"] != float64(8) || compBody["streak_freezes"] != float64(0) {
+		t.Fatalf("expected bridged streak=8 freezes=0, got %+v", compBody)
+	}
+
+	// Second user settled via SettleAllUsersStreakFreezes.
+	userB, err := store.UpsertGoogleUser(ctx, "sub-bg", "bg@example.com", "BG", "")
+	if err != nil {
+		t.Fatalf("UpsertGoogleUser: %v", err)
+	}
+	for d := 1; d <= 7; d++ {
+		seedCompletedDay(t, store, userB.ID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	if err := store.UpdateUserFreezeState(ctx, userB.ID, 1, 7); err != nil {
+		t.Fatalf("UpdateUserFreezeState(userB): %v", err)
+	}
+
+	if err := SettleAllUsersStreakFreezes(ctx, store, "Asia/Ho_Chi_Minh", now, nil); err != nil {
+		t.Fatalf("SettleAllUsersStreakFreezes: %v", err)
+	}
+	// Re-running is idempotent.
+	if err := SettleAllUsersStreakFreezes(ctx, store, "Asia/Ho_Chi_Minh", now, nil); err != nil {
+		t.Fatalf("SettleAllUsersStreakFreezes repeat: %v", err)
+	}
+
+	ctxB := db.WithUserID(ctx, userB.ID)
+	frozenB, err := store.ListFrozenDates(ctxB)
+	if err != nil {
+		t.Fatalf("ListFrozenDates(userB): %v", err)
+	}
+	if len(frozenB) != 1 || frozenB[0] != "2026-12-08" {
+		t.Fatalf("expected userB frozen [2026-12-08], got %v", frozenB)
+	}
+	gotB, err := store.GetUserByID(ctx, userB.ID)
+	if err != nil {
+		t.Fatalf("GetUserByID(userB): %v", err)
+	}
+	if gotB.StreakFreezes != 0 || gotB.LastStreakSettledDate != "2026-12-08" {
+		t.Fatalf("unexpected userB after SettleAllUsersStreakFreezes: %+v", gotB)
+	}
+}
+

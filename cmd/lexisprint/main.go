@@ -78,6 +78,13 @@ func run(logger *slog.Logger) error {
 		}()
 	}
 
+	// Periodic background streak freeze settlement across all users.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runStreakFreezeLoop(ctx, store, cfg.Timezone, 30*time.Minute, logger)
+	}()
+
 	googleOAuth := auth.NewGoogleOAuth(
 		cfg.GoogleOAuthClientID,
 		cfg.GoogleOAuthClientSecret,
@@ -157,6 +164,24 @@ func runUserSheetsSyncLoop(ctx context.Context, store *db.Store, worker *sheetsy
 				}
 				userCtx := db.WithUserID(ctx, u.ID)
 				_, _ = worker.RunOnceWithSource(userCtx, &sheetsync.CSVSource{URL: csvURL})
+			}
+		}
+	}
+}
+
+func runStreakFreezeLoop(ctx context.Context, store *db.Store, timezone string, interval time.Duration, logger *slog.Logger) {
+	if err := httpapi.SettleAllUsersStreakFreezes(ctx, store, timezone, time.Now(), logger); err != nil && ctx.Err() == nil {
+		logger.Error("initial streak freeze settlement failed", "err", err)
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := httpapi.SettleAllUsersStreakFreezes(ctx, store, timezone, time.Now(), logger); err != nil && ctx.Err() == nil {
+				logger.Error("scheduled streak freeze settlement failed", "err", err)
 			}
 		}
 	}

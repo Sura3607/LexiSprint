@@ -23,15 +23,18 @@ const (
 
 // User represents a Google-authenticated (or default local) LexiSprint account.
 type User struct {
-	ID        int64  `json:"id"`
-	GoogleSub string `json:"google_sub,omitempty"`
-	Email     string `json:"email"`
-	Name      string `json:"name"`
-	AvatarURL string `json:"avatar_url"`
-	SheetURL  string `json:"sheet_url"`
-	SheetTab  string `json:"sheet_tab"`
-	CreatedAt string `json:"created_at,omitempty"`
-	UpdatedAt string `json:"updated_at,omitempty"`
+	ID                    int64  `json:"id"`
+	GoogleSub             string `json:"google_sub,omitempty"`
+	Email                 string `json:"email"`
+	Name                  string `json:"name"`
+	AvatarURL             string `json:"avatar_url"`
+	SheetURL              string `json:"sheet_url"`
+	SheetTab              string `json:"sheet_tab"`
+	StreakFreezes         int    `json:"streak_freezes"`
+	LastFreezeMilestone   int    `json:"last_freeze_milestone"`
+	LastStreakSettledDate string `json:"last_streak_settled_date"`
+	CreatedAt             string `json:"created_at,omitempty"`
+	UpdatedAt             string `json:"updated_at,omitempty"`
 }
 
 // Word represents a vocabulary record synced 1-way from Google Sheets.
@@ -163,5 +166,6 @@ type StatsSummary struct {
 	BoxDistribution map[int]int `json:"box_distribution"`
 	CompletedToday  bool        `json:"completed_today"`
 	CompletedDates  []string    `json:"completed_dates"`
+	FrozenDates     []string    `json:"frozen_dates"`
 	LastSync        *SyncRun    `json:"last_sync"`
 }
