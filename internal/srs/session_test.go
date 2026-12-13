@@ -48,11 +48,11 @@ func TestSelectPool_ExactComposition(t *testing.T) {
 	today := "2026-12-11"
 
 	var all []WordItem
-	// 5 new words (IDs 1..5) -> should select oldest 3 (1, 2, 3)
-	for i := int64(1); i <= 5; i++ {
+	// 7 new words (IDs 1..7) -> medium preset should select oldest 5 (1..5)
+	for i := int64(1); i <= 7; i++ {
 		all = append(all, makeTestWord(i, "new"+string(rune('a'+i)), "workplace", "verb", "mới", "Example sentence.", 0, today, "", 0))
 	}
-	// 6 unmastered due words (IDs 10..15) with varying mistake_count & next_review_at
+	// 7 unmastered due words (IDs 10..16) with varying mistake_count & next_review_at; ID 15 has lowest mistakes and is dropped
 	all = append(all,
 		makeTestWord(10, "u10", "workplace", "verb", "u10", "Ex.", 1, "2026-12-10", "2026-12-09", 1),
 		makeTestWord(11, "u11", "workplace", "verb", "u11", "Ex.", 2, "2026-12-09", "2026-12-06", 4),
@@ -60,6 +60,7 @@ func TestSelectPool_ExactComposition(t *testing.T) {
 		makeTestWord(13, "u13", "workplace", "verb", "u13", "Ex.", 2, "2026-12-11", "2026-12-08", 2),
 		makeTestWord(14, "u14", "workplace", "verb", "u14", "Ex.", 1, "2026-12-10", "2026-12-09", 3),
 		makeTestWord(15, "u15", "workplace", "verb", "u15", "Ex.", 1, "2026-12-05", "2026-12-04", 0), // lowest mistakes, dropped
+		makeTestWord(16, "u16", "workplace", "verb", "u16", "Ex.", 1, "2026-12-11", "2026-12-10", 5),
 	)
 	// 4 retention due words (IDs 20..23)
 	for i := int64(20); i <= 23; i++ {
@@ -71,20 +72,20 @@ func TestSelectPool_ExactComposition(t *testing.T) {
 		t.Fatalf("SelectPool() unexpected error: %v", err)
 	}
 
-	if len(got.NewWords) != 3 {
-		t.Fatalf("len(NewWords) = %d, want 3", len(got.NewWords))
+	if len(got.NewWords) != 5 {
+		t.Fatalf("len(NewWords) = %d, want 5", len(got.NewWords))
 	}
-	wantNewIDs := []int64{1, 2, 3}
+	wantNewIDs := []int64{1, 2, 3, 4, 5}
 	for i, w := range got.NewWords {
 		if w.ID != wantNewIDs[i] {
 			t.Errorf("NewWords[%d].ID = %d, want %d", i, w.ID, wantNewIDs[i])
 		}
 	}
 
-	if len(got.UnmasteredWords) != 5 {
-		t.Fatalf("len(UnmasteredWords) = %d, want 5", len(got.UnmasteredWords))
+	if len(got.UnmasteredWords) != 6 {
+		t.Fatalf("len(UnmasteredWords) = %d, want 6", len(got.UnmasteredWords))
 	}
-	wantUnmasteredIDs := []int64{12, 11, 14, 13, 10}
+	wantUnmasteredIDs := []int64{16, 12, 11, 14, 13, 10}
 	for i, w := range got.UnmasteredWords {
 		if w.ID != wantUnmasteredIDs[i] {
 			t.Errorf("UnmasteredWords[%d].ID = %d, want %d", i, w.ID, wantUnmasteredIDs[i])
@@ -123,8 +124,15 @@ func TestSelectPool_BackfillAndRetentionFallback(t *testing.T) {
 	}
 
 	total := len(got.NewWords) + len(got.UnmasteredWords) + len(got.RetentionWords)
-	if total != 9 {
-		t.Fatalf("total pool size = %d, want 9 (all 9 backfilled)", total)
+	if total != 7 {
+		t.Fatalf("total pool size = %d, want 7 (1 new + 5 due + retention fallback; non-due excluded)", total)
+	}
+	for _, list := range [][]WordItem{got.NewWords, got.UnmasteredWords, got.RetentionWords} {
+		for _, w := range list {
+			if w.ID == 7 || w.ID == 9 {
+				t.Errorf("non-due word %d must not be selected when due words exist", w.ID)
+			}
+		}
 	}
 	if len(got.NewWords) != 1 {
 		t.Errorf("len(NewWords) = %d, want 1", len(got.NewWords))
@@ -552,8 +560,8 @@ func TestSelectPool_RetentionFallbackWithFullNonMasteredPool(t *testing.T) {
 		t.Fatalf("SelectPool() error: %v", err)
 	}
 	total := len(got.NewWords) + len(got.UnmasteredWords) + len(got.RetentionWords)
-	if total != 10 {
-		t.Fatalf("total pool size = %d, want 10", total)
+	if total != 11 {
+		t.Fatalf("total pool size = %d, want 11 (3 new + 7 unmastered incl. backfill + 1 retention fallback)", total)
 	}
 	if len(got.RetentionWords) != 1 || got.RetentionWords[0].ID != 12 {
 		t.Fatalf("RetentionWords = %+v, want single fallback word ID 12 (oldest reviewed)", got.RetentionWords)
@@ -643,5 +651,262 @@ func TestBlankSentence_FallbackSafety(t *testing.T) {
 				t.Errorf("blankSentence(%q, %q) = %q, want %q", tc.sentence, tc.term, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestPoolConfigForPace_Presets(t *testing.T) {
+	tests := []struct {
+		pace                                  string
+		wantPace                              string
+		wantNew, wantReview, wantRet, wantTot int
+		wantMinutes                           string
+	}{
+		{"low", "low", 3, 5, 1, 9, "2–3"},
+		{"medium", "medium", 5, 6, 2, 13, "4–5"},
+		{"high", "high", 8, 8, 2, 18, "6–8"},
+		{"", "medium", 5, 6, 2, 13, "4–5"},
+		{"bogus", "medium", 5, 6, 2, 13, "4–5"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.pace, func(t *testing.T) {
+			cfg := PoolConfigForPace(tc.pace)
+			if cfg.Pace != tc.wantPace || cfg.MaxNew != tc.wantNew || cfg.MaxReview != tc.wantReview ||
+				cfg.MaxRetention != tc.wantRet || cfg.EstimatedMinutes != tc.wantMinutes || cfg.Total() != tc.wantTot {
+				t.Errorf("PoolConfigForPace(%q) = %+v (total %d)", tc.pace, cfg, cfg.Total())
+			}
+		})
+	}
+}
+
+func TestNormalizePaceAndIsValidPace(t *testing.T) {
+	tests := []struct {
+		in        string
+		wantNorm  string
+		wantValid bool
+	}{
+		{"low", "low", true},
+		{"medium", "medium", true},
+		{"high", "high", true},
+		{"", "medium", false},
+		{"HIGH", "medium", false},
+		{"turbo", "medium", false},
+	}
+	for _, tc := range tests {
+		if got := NormalizePace(tc.in); got != tc.wantNorm {
+			t.Errorf("NormalizePace(%q) = %q, want %q", tc.in, got, tc.wantNorm)
+		}
+		if got := IsValidPace(tc.in); got != tc.wantValid {
+			t.Errorf("IsValidPace(%q) = %v, want %v", tc.in, got, tc.wantValid)
+		}
+	}
+}
+
+func TestSelectPoolWithConfig_Day1StrictNewCap(t *testing.T) {
+	today := "2026-12-11"
+	var all []WordItem
+	for i := int64(1); i <= 108; i++ {
+		all = append(all, makeTestWord(i, "w", "workplace", "verb", "m", "Ex.", 0, today, "", 0))
+	}
+	for _, tc := range []struct {
+		pace    string
+		wantNew int
+	}{{"low", 3}, {"medium", 5}, {"high", 8}} {
+		t.Run(tc.pace, func(t *testing.T) {
+			got, err := SelectPoolWithConfig(all, today, PoolConfigForPace(tc.pace), rand.New(rand.NewSource(1)))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got.NewWords) != tc.wantNew || len(got.UnmasteredWords) != 0 || len(got.RetentionWords) != 0 {
+				t.Fatalf("got new=%d unm=%d ret=%d, want new=%d only", len(got.NewWords), len(got.UnmasteredWords), len(got.RetentionWords), tc.wantNew)
+			}
+			for i, w := range got.NewWords {
+				if w.ID != int64(i+1) {
+					t.Errorf("NewWords[%d].ID = %d, want oldest-first %d", i, w.ID, i+1)
+				}
+			}
+		})
+	}
+}
+
+func TestSelectPoolWithConfig_CapsPerPreset(t *testing.T) {
+	today := "2026-12-11"
+	var all []WordItem
+	id := int64(1)
+	for i := 0; i < 20; i++ { // new
+		all = append(all, makeTestWord(id, "n", "workplace", "verb", "m", "Ex.", 0, today, "", 0))
+		id++
+	}
+	for i := 0; i < 20; i++ { // unmastered due
+		all = append(all, makeTestWord(id, "u", "workplace", "verb", "m", "Ex.", 1, today, "2026-12-10", i))
+		id++
+	}
+	for i := 0; i < 20; i++ { // retention due
+		all = append(all, makeTestWord(id, "r", "daily", "noun", "m", "Ex.", 3, today, "2026-12-01", 0))
+		id++
+	}
+	for _, tc := range []struct {
+		pace          string
+		new, unm, ret int
+	}{{"low", 3, 5, 1}, {"medium", 5, 6, 2}, {"high", 8, 8, 2}} {
+		t.Run(tc.pace, func(t *testing.T) {
+			got, err := SelectPoolWithConfig(all, today, PoolConfigForPace(tc.pace), rand.New(rand.NewSource(3)))
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(got.NewWords) != tc.new || len(got.UnmasteredWords) != tc.unm || len(got.RetentionWords) != tc.ret {
+				t.Errorf("got %d/%d/%d, want %d/%d/%d", len(got.NewWords), len(got.UnmasteredWords), len(got.RetentionWords), tc.new, tc.unm, tc.ret)
+			}
+		})
+	}
+}
+
+func TestSelectPoolWithConfig_BackfillFromDueNeverNew(t *testing.T) {
+	today := "2026-12-11"
+	cfg := PoolConfigForPace("low") // 3/5/1, total 9
+
+	t.Run("spare slots with extra new words never backfill new", func(t *testing.T) {
+		var all []WordItem
+		id := int64(1)
+		for i := 0; i < 10; i++ { // 10 new words, cap is 3
+			all = append(all, makeTestWord(id, "n", "workplace", "verb", "m", "Ex.", 0, today, "", 0))
+			id++
+		}
+		for i := 0; i < 2; i++ { // only 2 due unmastered, 0 retention
+			all = append(all, makeTestWord(id, "u", "workplace", "verb", "m", "Ex.", 1, today, "2026-12-10", 1))
+			id++
+		}
+		got, err := SelectPoolWithConfig(all, today, cfg, rand.New(rand.NewSource(5)))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got.NewWords) != 3 || len(got.UnmasteredWords) != 2 || len(got.RetentionWords) != 0 {
+			t.Fatalf("got %d/%d/%d, want 3/2/0 (extra new words must not backfill)", len(got.NewWords), len(got.UnmasteredWords), len(got.RetentionWords))
+		}
+	})
+
+	t.Run("unused slots backfill from unmastered due then retention due", func(t *testing.T) {
+		var all []WordItem
+		id := int64(1)
+		for i := 0; i < 1; i++ { // 1 new (leaves 2 new slots unused)
+			all = append(all, makeTestWord(id, "n", "workplace", "verb", "m", "Ex.", 0, today, "", 0))
+			id++
+		}
+		for i := 0; i < 6; i++ { // 6 unmastered due (5 + 1 backfilled)
+			all = append(all, makeTestWord(id, "u", "workplace", "verb", "m", "Ex.", 1, today, "2026-12-10", 1))
+			id++
+		}
+		for i := 0; i < 4; i++ { // 4 retention due (1 + 1 backfilled to reach 9)
+			all = append(all, makeTestWord(id, "r", "daily", "noun", "m", "Ex.", 3, today, "2026-12-01", 0))
+			id++
+		}
+		got, err := SelectPoolWithConfig(all, today, cfg, rand.New(rand.NewSource(5)))
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(got.NewWords) != 1 || len(got.UnmasteredWords) != 6 || len(got.RetentionWords) != 2 {
+			t.Fatalf("got %d/%d/%d, want 1/6/2 (total 9)", len(got.NewWords), len(got.UnmasteredWords), len(got.RetentionWords))
+		}
+	})
+}
+
+func TestSelectPoolWithConfig_AllCaughtUpExtraPractice(t *testing.T) {
+	today := "2026-12-11"
+	var all []WordItem
+	// Nothing new, nothing due: 3 non-due unmastered + 10 non-due mastered (reviewed <7 days ago).
+	for i := int64(1); i <= 3; i++ {
+		all = append(all, makeTestWord(i, "u", "workplace", "verb", "m", "Ex.", 1, "2026-12-15", "2026-12-10", 0))
+	}
+	for i := int64(4); i <= 13; i++ {
+		all = append(all, makeTestWord(i, "r", "daily", "noun", "m", "Ex.", 4, "2026-12-25", "2026-12-09", 0))
+	}
+	got, err := SelectPoolWithConfig(all, today, PoolConfigForPace("low"), rand.New(rand.NewSource(1)))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got.NewWords) != 0 {
+		t.Errorf("NewWords = %d, want 0", len(got.NewWords))
+	}
+	if len(got.UnmasteredWords) != 3 || len(got.RetentionWords) != 6 {
+		t.Errorf("unm=%d ret=%d, want 3 unmastered then 6 mastered (total cap 9)", len(got.UnmasteredWords), len(got.RetentionWords))
+	}
+}
+
+func TestSelectPoolWithConfig_FailsUnder4Words(t *testing.T) {
+	words := []WordItem{
+		makeTestWord(1, "a", "c", "noun", "m", "Ex.", 0, "2026-12-11", "", 0),
+		makeTestWord(2, "b", "c", "noun", "m", "Ex.", 0, "2026-12-11", "", 0),
+		makeTestWord(3, "c", "c", "noun", "m", "Ex.", 0, "2026-12-11", "", 0),
+	}
+	if _, err := SelectPoolWithConfig(words, "2026-12-11", PoolConfigForPace("low"), nil); !errors.Is(err, ErrInsufficientWords) {
+		t.Errorf("error = %v, want ErrInsufficientWords", err)
+	}
+}
+
+func TestBuildRound2PairMatch_FlexibleBoards(t *testing.T) {
+	mk := func(n int) []WordItem {
+		out := make([]WordItem, 0, n)
+		for i := 1; i <= n; i++ {
+			out = append(out, makeTestWord(int64(i), "t", "c", "noun", "m", "Ex.", 1, "2026-12-11", "", 0))
+		}
+		return out
+	}
+	tests := []struct {
+		pool      int
+		wantPairs []int
+	}{
+		{0, nil}, {1, nil}, {2, []int{2}}, {3, []int{3}}, {4, []int{4}}, {7, []int{4}}, {8, []int{4, 4}}, {18, []int{4, 4}},
+	}
+	for _, tc := range tests {
+		boards := buildRound2PairMatch(mk(tc.pool), rand.New(rand.NewSource(1)))
+		if boards == nil {
+			t.Fatalf("pool %d: boards must be non-nil", tc.pool)
+		}
+		if len(boards) != len(tc.wantPairs) {
+			t.Fatalf("pool %d: %d boards, want %d", tc.pool, len(boards), len(tc.wantPairs))
+		}
+		for i, b := range boards {
+			if b.BoardIndex != i || len(b.Pairs) != tc.wantPairs[i] {
+				t.Errorf("pool %d board %d: index=%d pairs=%d, want pairs=%d", tc.pool, i, b.BoardIndex, len(b.Pairs), tc.wantPairs[i])
+			}
+		}
+	}
+}
+
+func TestBuildSessionPayloadWithConfig_ThreeWordPool(t *testing.T) {
+	today := "2026-12-11"
+	words := []WordItem{
+		makeTestWord(1, "alpha", "daily", "noun", "a1", "Alpha is first in the list today.", 0, today, "", 0),
+		makeTestWord(2, "beta", "daily", "noun", "b2", "Beta comes right after alpha here.", 0, today, "", 0),
+		makeTestWord(3, "gamma", "daily", "noun", "g3", "Gamma is the third letter here.", 0, today, "", 0),
+		makeTestWord(4, "delta", "daily", "noun", "d4", "Delta changes quickly over time now.", 0, today, "", 0),
+		makeTestWord(5, "eps", "daily", "noun", "e5", "Eps is the fifth entry in the list.", 0, today, "", 0),
+	}
+	payload, err := BuildSessionPayloadWithConfig(words, today, PoolConfigForPace("low"), rand.New(rand.NewSource(2)))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(payload.IntroWords) != 3 || len(payload.PoolWordIDs) != 3 {
+		t.Fatalf("intro=%d pool=%d, want 3/3", len(payload.IntroWords), len(payload.PoolWordIDs))
+	}
+	if len(payload.Rounds.Round1MCQ) != 3 {
+		t.Errorf("len(Round1MCQ) = %d, want 3", len(payload.Rounds.Round1MCQ))
+	}
+	if len(payload.Rounds.Round2PairMatch) != 1 || len(payload.Rounds.Round2PairMatch[0].Pairs) != 3 {
+		t.Errorf("Round2PairMatch = %+v, want one board with 3 pairs", payload.Rounds.Round2PairMatch)
+	}
+	if len(payload.Rounds.Round2FillBlank) != 3 || len(payload.Rounds.Round3Scenarios) != 3 || len(payload.Rounds.Round4WordTiles) != 3 {
+		t.Errorf("fill=%d scenarios=%d tiles=%d, want 3/3/3", len(payload.Rounds.Round2FillBlank), len(payload.Rounds.Round3Scenarios), len(payload.Rounds.Round4WordTiles))
+	}
+	for _, q := range payload.Rounds.Round1MCQ {
+		if len(q.Options) != 4 {
+			t.Errorf("Round1 word %d options = %d, want 4 (distractors from all)", q.WordID, len(q.Options))
+		}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("json.Marshal() error: %v", err)
+	}
+	if strings.Contains(string(raw), ":null") {
+		t.Errorf("serialized JSON must not contain null arrays, got: %s", string(raw))
 	}
 }
