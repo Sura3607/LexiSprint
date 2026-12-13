@@ -41,6 +41,10 @@ export function HomeScreen({
   const currentStreak = stats?.current_streak ?? 0;
   const longestStreak = stats?.longest_streak ?? 0;
   const completedToday = stats?.completed_today ?? false;
+  const streakFreezes = stats?.streak_freezes;
+  const maxStreakFreezes = stats?.max_streak_freezes;
+  const frozenDates = stats?.frozen_dates;
+  const recentFreezeDate = stats?.recent_freeze_date;
 
   const hasInsufficientWords = stats !== null && totalWords < 4;
   const canStart = !loading && stats !== null && !hasInsufficientWords;
@@ -62,6 +66,10 @@ export function HomeScreen({
     currentStreak,
     longestStreak,
     completedToday,
+    streakFreezes,
+    maxStreakFreezes,
+    frozenDates,
+    recentFreezeDate,
     hasInsufficientWords,
     canStart,
     strokeDashoffset,

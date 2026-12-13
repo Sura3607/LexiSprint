@@ -22,6 +22,10 @@ export interface StatsSummary {
   longest_streak: number;
   completed_today: boolean;
   completed_dates?: string[];
+  frozen_dates?: string[];
+  streak_freezes?: number;
+  max_streak_freezes?: number;
+  recent_freeze_date?: string;
   due_counts: DueCounts;
   box_distribution: BoxDistribution;
   last_sync: LastSyncInfo | null;
@@ -147,6 +151,9 @@ export interface SessionCompleteResponse {
   duration_seconds: number;
   current_streak: number;
   longest_streak: number;
+  streak_freezes?: number;
+  max_streak_freezes?: number;
+  freeze_earned_today?: boolean;
   word_updates: WordUpdate[];
 }
 

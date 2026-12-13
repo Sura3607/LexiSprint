@@ -15,6 +15,7 @@ import {
   LogOut,
   RefreshCw,
   Settings,
+  Snowflake,
   Sparkles,
   Volume2,
   X,
@@ -113,6 +114,10 @@ export function RefreshIcon({ size = 18, ...props }: IconProps) {
 
 export function SparklesIcon({ size = 18, ...props }: IconProps) {
   return <Sparkles size={size} aria-hidden="true" {...props} />;
+}
+
+export function SnowflakeIcon({ size = 18, ...props }: IconProps) {
+  return <Snowflake size={size} aria-hidden="true" {...props} />;
 }
 
 export function ArrowRightIcon({ size = 18, ...props }: IconProps) {

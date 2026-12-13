@@ -308,4 +308,88 @@ describe('HomeScreen & NavChrome', () => {
     expect(onTriggerSync).toHaveBeenCalledTimes(1);
     expect(onStartSprint).not.toHaveBeenCalled();
   });
+
+  it('omits freeze pill and recent-freeze notice when freeze fields are absent, and renders them when present', () => {
+    const { rerender } = render(
+      <HomeScreen
+        stats={sampleStats}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="desktop"
+      />
+    );
+
+    expect(screen.queryByTestId('streak-freeze-pill')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('recent-freeze-notice')).not.toBeInTheDocument();
+
+    const statsWithFreeze: StatsSummary = {
+      ...sampleStats,
+      streak_freezes: 1,
+      max_streak_freezes: 2,
+      frozen_dates: ['2026-12-09'],
+      recent_freeze_date: '2026-12-09',
+      completed_dates: ['2026-12-08', '2026-12-10'],
+    };
+
+    rerender(
+      <HomeScreen
+        stats={statsWithFreeze}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="desktop"
+      />
+    );
+
+    expect(screen.getByTestId('streak-freeze-pill')).toHaveTextContent(
+      '❄️ 1/2 thẻ giữ chuỗi'
+    );
+    expect(screen.getByTestId('recent-freeze-notice')).toHaveTextContent(
+      'Đã tự động dùng 1 thẻ giữ chuỗi cho hôm qua'
+    );
+    expect(
+      screen.getByRole('button', { name: '2026-12-09 — Đã giữ chuỗi ❄️' })
+    ).toBeInTheDocument();
+
+    // Mobile layout also displays freeze pill and recent notice
+    rerender(
+      <HomeScreen
+        stats={statsWithFreeze}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="mobile"
+      />
+    );
+
+    expect(screen.getByTestId('streak-freeze-pill')).toHaveTextContent(
+      '❄️ 1/2 thẻ giữ chuỗi'
+    );
+    expect(screen.getByTestId('recent-freeze-notice')).toHaveTextContent(
+      'Đã tự động dùng 1 thẻ giữ chuỗi cho hôm qua'
+    );
+
+    // Zero freezes with max_streak_freezes present and empty recent_freeze_date hides notice
+    rerender(
+      <HomeScreen
+        stats={{
+          ...sampleStats,
+          streak_freezes: 0,
+          max_streak_freezes: 2,
+          frozen_dates: [],
+          recent_freeze_date: '',
+        }}
+        loading={false}
+        onStartSprint={vi.fn()}
+        onTriggerSync={vi.fn()}
+        deviceMode="tablet"
+      />
+    );
+
+    expect(screen.getByTestId('streak-freeze-pill')).toHaveTextContent(
+      '❄️ 0/2 thẻ giữ chuỗi'
+    );
+    expect(screen.queryByTestId('recent-freeze-notice')).not.toBeInTheDocument();
+  });
 });
