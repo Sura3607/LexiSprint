@@ -2,10 +2,22 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 )
+
+const userSelectColumns = `id, google_sub, email, name, avatar_url, sheet_url, sheet_tab, daily_pace, created_at, updated_at`
+
+func scanUser(sc rowScanner) (User, error) {
+	var u User
+	err := sc.Scan(
+		&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
+		&u.SheetURL, &u.SheetTab, &u.DailyPace, &u.CreatedAt, &u.UpdatedAt,
+	)
+	return u, err
+}
 
 // DefaultLocalUserID is the seeded local user used when Google OAuth is disabled.
 const DefaultLocalUserID int64 = 1
@@ -59,15 +71,8 @@ func (s *Store) UpsertGoogleUser(ctx context.Context, sub, email, name, avatarUR
 
 // GetUserByID returns a user by primary key, or sql.ErrNoRows if missing.
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, google_sub, email, name, avatar_url, sheet_url, sheet_tab, created_at, updated_at
-		FROM users
-		WHERE id = ?`, id,
-	).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
-		&u.SheetURL, &u.SheetTab, &u.CreatedAt, &u.UpdatedAt,
-	)
+	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE id = ?`, id)
+	u, err := scanUser(row)
 	if err != nil {
 		return nil, err
 	}
@@ -76,19 +81,30 @@ func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
 
 // GetUserByGoogleSub returns a user by Google subject ID, or sql.ErrNoRows if missing.
 func (s *Store) GetUserByGoogleSub(ctx context.Context, sub string) (*User, error) {
-	var u User
-	err := s.db.QueryRowContext(ctx, `
-		SELECT id, google_sub, email, name, avatar_url, sheet_url, sheet_tab, created_at, updated_at
-		FROM users
-		WHERE google_sub = ?`, strings.TrimSpace(sub),
-	).Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
-		&u.SheetURL, &u.SheetTab, &u.CreatedAt, &u.UpdatedAt,
-	)
+	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE google_sub = ?`, strings.TrimSpace(sub))
+	u, err := scanUser(row)
 	if err != nil {
 		return nil, err
 	}
 	return &u, nil
+}
+
+// UpdateUserDailyPace persists the user's daily_pace preference without modifying sheet settings or sync_state.
+func (s *Store) UpdateUserDailyPace(ctx context.Context, userID int64, pace string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE users
+		SET daily_pace = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`,
+		pace, userID,
+	)
+	if err != nil {
+		return fmt.Errorf("db: update user daily pace: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err == nil && rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // UpdateUserSheetSettings updates a user's Google Sheet URL and tab name, and resets
@@ -135,7 +151,7 @@ func (s *Store) UpdateUserSheetSettings(ctx context.Context, userID int64, sheet
 // ListUsersWithSheetURL returns all users who have configured a non-empty sheet_url.
 func (s *Store) ListUsersWithSheetURL(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, google_sub, email, name, avatar_url, sheet_url, sheet_tab, created_at, updated_at
+		SELECT `+userSelectColumns+`
 		FROM users
 		WHERE TRIM(sheet_url) <> ''
 		ORDER BY id ASC`,
@@ -147,11 +163,8 @@ func (s *Store) ListUsersWithSheetURL(ctx context.Context) ([]User, error) {
 
 	users := make([]User, 0)
 	for rows.Next() {
-		var u User
-		if err := rows.Scan(
-			&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
-			&u.SheetURL, &u.SheetTab, &u.CreatedAt, &u.UpdatedAt,
-		); err != nil {
+		u, err := scanUser(rows)
+		if err != nil {
 			return nil, fmt.Errorf("db: scan user row: %w", err)
 		}
 		users = append(users, u)
