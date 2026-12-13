@@ -39,40 +39,58 @@ When a word is evaluated during a sprint (evaluated once per word per sprint bas
 
 ---
 
-## 2. Daily Sprint Composition (3–5 Minutes)
+## 2. Daily Sprint Composition & Pace Presets
 
-Target session pool size: **8–10 words** per sprint.
+Users can configure their daily sprint pace (`low`, `medium`, `high`; default `medium`) in **Settings**.
+
+### 2.1 Pace Presets
+
+| Pace | Label (VI) | `MaxNew` | `MaxReview` | `MaxRetention` | Max Pool | Estimated Duration |
+| --- | --- | --- | --- | --- | --- | --- |
+| `low` | Nhẹ | `3` | `5` | `1` | `9` | `2–3` min |
+| `medium` (default) | Vừa | `5` | `6` | `2` | `13` | `4–5` min |
+| `high` | Tăng tốc | `8` | `8` | `2` | `18` | `6–8` min |
+
+### 2.2 Pool Selection & Strict New-Word Cap
 
 | Pool Slice | Target Count | Selection Priority |
 | --- | --- | --- |
-| **New Words** | `3` | `box = 0`, oldest ingested first |
-| **Unmastered Due** | `4–5` | `box IN (1, 2)` and `next_review_at <= today`, ordered by highest `mistake_count` DESC, then oldest `next_review_at` ASC |
-| **Retention Check** | `1–2` | `box >= 3` and `next_review_at <= today`, randomized |
+| **New Words** | Up to `MaxNew` (`3` / `5` / `8`) | `box = 0`, oldest ingested first (`id ASC`) |
+| **Unmastered Due** | Up to `MaxReview` (`5` / `6` / `8`) | `box IN (1, 2)` and `next_review_at <= today`, ordered by highest `mistake_count DESC`, then oldest `next_review_at ASC`, then `id ASC` |
+| **Retention Check** | Up to `MaxRetention` (`1` / `2` / `2`) | `box >= 3` and `next_review_at <= today`, randomized (fallback: up to 1 oldest-reviewed word from `box >= 3` with last review ≥ 7 days ago) |
 
-*Fallback:* If fewer than 3 new words exist, backfill from unmastered due words (or vice versa) so a sprint can always run whenever the database has ≥ 4 words.
+*Strict New-Word Cap & Backfill Rules:*
+- **Minimum DB requirement:** At least `4` words in the user's vocabulary bank are required to start a sprint (`ErrInsufficientWords`).
+- **New words are never backfilled:** A sprint never contains more than `MaxNew` new (`box = 0`) words, even on Day 1 when no review or retention words are due.
+- **Due-review backfill:** Unused slots up to the preset's max pool (`MaxNew + MaxReview + MaxRetention`) may be filled **only** from unused `Unmastered Due` words first, then unused `Retention Due` words.
+- **All-caught-up fallback:** Only when the resulting pool is completely empty (`0` new words and `0` due words) does the engine pull unmastered non-due words and then mastered words (extra practice) up to the preset's max pool so a sprint can still run.
 
 ---
 
 ## 3. Four-Round Active Recall & Interleaving Flow
 
 ### Round 1 — New Word Intro + EN→VI Recognition MCQ
-1. **Intro Cards (ungraded):** Show the **3 new words** one by one:
+1. **Intro Cards (ungraded):** Show the selected **new words** (`0..MaxNew` per the active pace preset) one by one:
    - Word / phrase + phonetic (if available) + part of speech
    - Concise Vietnamese meaning
    - 1 short example sentence + TTS audio button
    - Expandable drawer: nuance, collocations, memory tip
    - Single tap button: *"Got it / Tiếp"*
-2. **Recognition MCQ (graded):** Shuffle all **8–10 session words** (3 new + 4–5 unmastered + 1–2 retention check).
+2. **Recognition MCQ (graded):** Shuffle all **session pool words** (new + unmastered + retention check selected for the active pace preset).
    - Prompt: English word/phrase (+ audio button).
    - Choices: 4 Vietnamese meanings (1 correct + 3 distractors from other words in DB, preferring same category/part of speech).
 
 ### Round 2 — Tap Fill-in-the-Blank & Fast Pair Matching
-1. **Fill-in-the-Blank (3–4 questions, graded):**
+1. **Fill-in-the-Blank (`min(4, len(pool))` questions, graded):**
    - Prompt: Example sentence with the target word/phrase blanked out (`_____`).
    - Choices: 4 English word/phrase tap chips (1 correct + 3 distractors from session/DB).
-2. **Fast Pair Matching (1–2 boards of 4 pairs each, graded):**
-   - Left column: 4 English words/phrases.
-   - Right column: 4 shuffled Vietnamese meanings.
+2. **Fast Pair Matching (flexible board count, graded):**
+   - `len(pool) < 2`: empty (0 boards).
+   - `2 <= len(pool) < 4`: **1 board** with `len(pool)` pairs (e.g., 3 pairs when a Day-1 `low` pace pool has 3 words).
+   - `4 <= len(pool) <= 7`: **1 board** of 4 pairs.
+   - `len(pool) >= 8`: **2 boards** of 4 pairs each.
+   - Left column: English words/phrases.
+   - Right column: shuffled Vietnamese meanings.
    - User taps one EN tile and one VI tile to clear the pair. Wrong match briefly shakes/highlights and logs a mistake on that word.
 
 ### Round 3 — Real-World Scenario MCQ (A/B/C/D)
