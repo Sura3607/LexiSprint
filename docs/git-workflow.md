@@ -12,6 +12,7 @@ This document defines the branching, pull request, squash-merge, and semantic ta
   - `fix:` / `hotfix:` — bug fix or urgent production fix (`patch` bump)
   - `docs:` — documentation or spec updates (`patch` bump)
   - `ci:` / `chore:` — CI/CD, tooling, or maintenance (`patch` bump)
+- **Auto-close resolved issues:** Whenever a PR resolves one or more GitHub issues, include closing keywords in the PR description (e.g., `Closes #12` or `Fixes #12` — list each issue explicitly, such as `Closes #1`, `Closes #2`) so GitHub automatically closes them when the PR is squash-merged.
 - All 6 CI checks (`Build`, `Unit Test (Go)`, `Unit Test (Web)`, `E2E Desktop`, `E2E iPhone`, `E2E iPad`) must pass before merging.
 
 ## 2. Mandatory Squash-and-Merge Policy
