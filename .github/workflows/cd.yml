@@ -114,10 +114,11 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - name: Web type-check & unit tests
+        working-directory: web
         run: |
-          npm --prefix web ci
-          npm --prefix web test
-          npm --prefix web exec tsc -- --noEmit
+          npm ci
+          npm test
+          npx tsc --noEmit
 
   deploy:
     name: Deploy ${{ needs.resolve-tag.outputs.tag }} -> ${{ inputs.environment }}
