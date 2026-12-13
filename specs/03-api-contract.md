@@ -36,7 +36,7 @@ Health check for Fly.io / Docker / Caddy probes.
 ---
 
 ### 2. `GET /api/stats/summary`
-Dashboard overview shown on the Home screen.
+Dashboard overview shown on the Home and Progress screens. Runs lazy streak-freeze settlement before computing streaks.
 
 **Response `200 OK`:**
 ```json
@@ -45,6 +45,11 @@ Dashboard overview shown on the Home screen.
   "current_streak": 7,
   "longest_streak": 14,
   "completed_today": false,
+  "completed_dates": ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"],
+  "frozen_dates": ["2026-12-09"],
+  "streak_freezes": 1,
+  "max_streak_freezes": 2,
+  "recent_freeze_date": "2026-12-09",
   "due_counts": {
     "new": 3,
     "unmastered": 5,
@@ -69,7 +74,7 @@ Dashboard overview shown on the Home screen.
   }
 }
 ```
-(`last_sync` is `null` if no sync runs have occurred yet.)
+(`last_sync` is `null` if no sync runs have occurred yet. `completed_dates` and `frozen_dates` are always arrays `[]` when empty. `recent_freeze_date` is yesterday's `YYYY-MM-DD` if yesterday is frozen, otherwise `""`.)
 
 ---
 
@@ -151,7 +156,7 @@ Records a single graded answer (called immediately on tap/check so progress is s
 ---
 
 ### 5. `POST /api/session/{id}/complete`
-Finalizes the sprint, applies Leitner SRS Box transitions, updates `daily_stats`, and recalculates `current_streak`.
+Finalizes the sprint, runs lazy streak-freeze settlement, applies Leitner SRS Box transitions, updates `daily_stats`, recalculates `current_streak` (accounting for frozen bridge days), and evaluates 7-day streak-freeze milestones.
 
 **Request:**
 ```json
@@ -171,6 +176,9 @@ Finalizes the sprint, applies Leitner SRS Box transitions, updates `daily_stats`
   "duration_seconds": 215,
   "current_streak": 8,
   "longest_streak": 14,
+  "streak_freezes": 1,
+  "max_streak_freezes": 2,
+  "freeze_earned_today": false,
   "word_updates": [
     {
       "word_id": 42,
