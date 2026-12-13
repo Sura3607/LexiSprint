@@ -15,16 +15,21 @@ import {
 import {
   ApiError,
   getSettings,
+  updateDailyPace,
   updateSettings,
   type AuthMode,
+  type DailyPace,
   type LastSyncInfo,
   type UserProfile,
 } from '../lib/api';
+import { cn } from '../lib/cn';
 import { SPRING_SNAPPY } from '../lib/motion';
 import {
   downloadTemplateCSV,
   GEMINI_PROMPT_TEMPLATE,
 } from '../lib/sheetTemplate';
+
+const PACE_OPTIONS: DailyPace[] = ['low', 'medium', 'high'];
 
 export interface SettingsScreenProps {
   authMode: AuthMode;
@@ -33,6 +38,7 @@ export interface SettingsScreenProps {
   onTriggerSync: () => Promise<void>;
   onLogout: () => Promise<void>;
   onSettingsUpdated?: (sheetUrl: string, sheetTab: string) => void;
+  onPaceChanged?: (pace: DailyPace) => void | Promise<void>;
 }
 
 export function SettingsScreen({
@@ -42,16 +48,23 @@ export function SettingsScreen({
   onTriggerSync,
   onLogout,
   onSettingsUpdated,
+  onPaceChanged,
 }: SettingsScreenProps) {
   const { t } = useTranslation();
   const [sheetUrl, setSheetUrl] = useState(user?.sheet_url ?? '');
   const [sheetTab, setSheetTab] = useState(user?.sheet_tab || 'Inbox');
+  const [dailyPace, setDailyPace] = useState<DailyPace>(
+    user?.daily_pace ?? 'medium'
+  );
   const [lastSync, setLastSync] = useState<LastSyncInfo | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savingPace, setSavingPace] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [paceStatus, setPaceStatus] = useState<string | null>(null);
+  const [paceError, setPaceError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +73,13 @@ export function SettingsScreen({
         if (cancelled) return;
         setSheetUrl(res.sheet_url ?? '');
         setSheetTab(res.sheet_tab || 'Inbox');
+        if (
+          res.daily_pace === 'low' ||
+          res.daily_pace === 'medium' ||
+          res.daily_pace === 'high'
+        ) {
+          setDailyPace(res.daily_pace);
+        }
         setLastSync(res.last_sync ?? null);
       })
       .catch(() => {
@@ -117,6 +137,38 @@ export function SettingsScreen({
       setTimeout(() => setCopiedPrompt(false), 2500);
     }
   }, []);
+
+  const handleSelectPace = useCallback(
+    async (nextPace: DailyPace) => {
+      if (savingPace) {
+        return;
+      }
+      const previousPace = dailyPace;
+      setDailyPace(nextPace);
+      setSavingPace(true);
+      setPaceStatus(null);
+      setPaceError(null);
+      try {
+        const updated = await updateDailyPace(nextPace);
+        const resolvedPace = updated.daily_pace ?? nextPace;
+        setDailyPace(resolvedPace);
+        await onPaceChanged?.(resolvedPace);
+        setPaceStatus(t('settings.paceSaved'));
+      } catch (err) {
+        setDailyPace(previousPace);
+        if (err instanceof ApiError) {
+          setPaceError(err.message);
+        } else {
+          setPaceError(
+            err instanceof Error ? err.message : t('settings.paceError')
+          );
+        }
+      } finally {
+        setSavingPace(false);
+      }
+    },
+    [dailyPace, onPaceChanged, savingPace, t]
+  );
 
   const handleLogoutClick = useCallback(async () => {
     setLoggingOut(true);
@@ -203,6 +255,80 @@ export function SettingsScreen({
                 </span>
               )}
             </div>
+          </GlassCard>
+
+          {/* Daily Sprint Pace Card */}
+          <GlassCard className="p-5 sm:p-6">
+            <h2 className="text-base font-bold text-[#0F172A]">
+              {t('settings.paceTitle')}
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#475569]">
+              {t('settings.paceDesc')}
+            </p>
+
+            <div
+              role="group"
+              aria-label={t('settings.paceGroupAria')}
+              className="mt-4 flex flex-col gap-2.5"
+            >
+              {PACE_OPTIONS.map((pace) => {
+                const isSelected = dailyPace === pace;
+                return (
+                  <motion.button
+                    key={pace}
+                    type="button"
+                    aria-pressed={isSelected}
+                    disabled={savingPace}
+                    onClick={() => void handleSelectPace(pace)}
+                    whileTap={savingPace ? undefined : { scale: 0.97 }}
+                    transition={SPRING_SNAPPY}
+                    className={cn(
+                      'flex min-h-[52px] w-full cursor-pointer items-center justify-between gap-3 rounded-full border px-4 py-2.5 text-left transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF] disabled:cursor-not-allowed disabled:opacity-60',
+                      isSelected
+                        ? 'border-[#007AFF] bg-[#007AFF] text-white shadow-[0_10px_22px_-8px_rgba(0,122,255,0.45)]'
+                        : 'mat-ios-glass mat-ios-glass-hover border-white/85 text-[#0F172A]'
+                    )}
+                  >
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-sm font-bold leading-tight">
+                        {t(`settings.paces.${pace}.label`)}
+                      </span>
+                      <span
+                        className={cn(
+                          'mt-0.5 text-xs leading-snug tabular-nums',
+                          isSelected ? 'text-white/90' : 'text-[#475569]'
+                        )}
+                      >
+                        {t(`settings.paces.${pace}.detail`)}
+                      </span>
+                    </span>
+                    {isSelected && (
+                      <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white">
+                        <CheckIcon size={14} />
+                      </span>
+                    )}
+                  </motion.button>
+                );
+              })}
+            </div>
+
+            {paceError && (
+              <div
+                role="alert"
+                className="mt-3 rounded-2xl border border-rose-200/90 bg-rose-50/85 px-4 py-2.5 text-xs font-medium text-[#E11D48]"
+              >
+                {paceError}
+              </div>
+            )}
+
+            {paceStatus && (
+              <div
+                role="status"
+                className="mt-3 rounded-2xl border border-emerald-200/90 bg-emerald-50/85 px-4 py-2.5 text-xs font-medium text-[#059669]"
+              >
+                {paceStatus}
+              </div>
+            )}
           </GlassCard>
 
           {/* Google Sheet Source Card */}

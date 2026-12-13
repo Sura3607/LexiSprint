@@ -1,3 +1,17 @@
+export type DailyPace = 'low' | 'medium' | 'high';
+
+export interface SprintPlan {
+  pace: DailyPace;
+  new_limit: number;
+  review_limit: number;
+  retention_limit: number;
+  planned_new: number;
+  planned_unmastered: number;
+  planned_retention: number;
+  planned_total: number;
+  estimated_minutes: string;
+}
+
 export interface DueCounts {
   new: number;
   unmastered: number;
@@ -23,6 +37,7 @@ export interface StatsSummary {
   completed_today: boolean;
   completed_dates?: string[];
   due_counts: DueCounts;
+  sprint_plan?: SprintPlan;
   box_distribution: BoxDistribution;
   last_sync: LastSyncInfo | null;
 }
@@ -200,6 +215,7 @@ export interface UserProfile {
   avatar_url: string;
   sheet_url: string;
   sheet_tab: string;
+  daily_pace?: DailyPace;
 }
 
 export interface AuthMeResponse {
@@ -212,6 +228,7 @@ export interface UserSettings {
   sheet_url: string;
   sheet_tab: string;
   normalized_csv_url: string;
+  daily_pace?: DailyPace;
   last_sync?: LastSyncInfo | null;
 }
 
@@ -391,13 +408,29 @@ export function getSettings(): Promise<UserSettings> {
 
 export function updateSettings(
   sheetUrl: string,
-  sheetTab = 'Inbox'
+  sheetTab = 'Inbox',
+  dailyPace?: DailyPace
 ): Promise<UserSettings> {
+  const payload: {
+    sheet_url: string;
+    sheet_tab: string;
+    daily_pace?: DailyPace;
+  } = {
+    sheet_url: sheetUrl,
+    sheet_tab: sheetTab,
+  };
+  if (dailyPace !== undefined) {
+    payload.daily_pace = dailyPace;
+  }
   return requestJSON<UserSettings>('/api/settings', {
     method: 'PUT',
-    body: JSON.stringify({
-      sheet_url: sheetUrl,
-      sheet_tab: sheetTab,
-    }),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateDailyPace(pace: DailyPace): Promise<UserSettings> {
+  return requestJSON<UserSettings>('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ daily_pace: pace }),
   });
 }

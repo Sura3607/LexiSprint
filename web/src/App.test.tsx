@@ -253,4 +253,105 @@ describe('App auth unlock flow & sync error stats refresh', () => {
       }
     }
   );
+
+  it('opens Settings from Home pace pill, changes pace, and refreshes Home sprint_plan', async () => {
+    let currentPace: 'medium' | 'high' = 'medium';
+
+    const makeStats = (): StatsSummary => ({
+      ...sampleStats,
+      due_counts: {
+        new: 50,
+        unmastered: 0,
+        retention_check: 0,
+        total_words: 50,
+      },
+      sprint_plan:
+        currentPace === 'high'
+          ? {
+              pace: 'high',
+              new_limit: 8,
+              review_limit: 8,
+              retention_limit: 2,
+              planned_new: 8,
+              planned_unmastered: 0,
+              planned_retention: 0,
+              planned_total: 8,
+              estimated_minutes: '6–8',
+            }
+          : {
+              pace: 'medium',
+              new_limit: 5,
+              review_limit: 6,
+              retention_limit: 2,
+              planned_new: 5,
+              planned_unmastered: 0,
+              planned_retention: 0,
+              planned_total: 5,
+              estimated_minutes: '4–5',
+            },
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return jsonResponse(200, {
+          auth_mode: 'local',
+          authenticated: true,
+          user: {
+            id: 1,
+            email: 'local@lexisprint',
+            name: 'Local',
+            avatar_url: '',
+            sheet_url: '',
+            sheet_tab: 'Inbox',
+            daily_pace: currentPace,
+          },
+        });
+      }
+      if (url === '/api/stats/summary') {
+        return jsonResponse(200, makeStats());
+      }
+      if (url === '/api/settings' && (!init?.method || init.method === 'GET')) {
+        return jsonResponse(200, {
+          sheet_url: '',
+          sheet_tab: 'Inbox',
+          normalized_csv_url: '',
+          daily_pace: currentPace,
+          last_sync: null,
+        });
+      }
+      if (url === '/api/settings' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { daily_pace?: 'high' };
+        if (body.daily_pace) {
+          currentPace = body.daily_pace;
+        }
+        return jsonResponse(200, {
+          sheet_url: '',
+          sheet_tab: 'Inbox',
+          normalized_csv_url: '',
+          daily_pace: currentPace,
+        });
+      }
+      return jsonResponse(404, {});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    expect(await screen.findByText('5 từ')).toBeInTheDocument();
+    const pacePill = screen.getByRole('button', { name: /Mức:\s*Vừa/i });
+    fireEvent.click(pacePill);
+
+    const highBtn = await screen.findByRole('button', { name: /Tăng tốc/i });
+    fireEvent.click(highBtn);
+
+    await waitFor(() => {
+      expect(highBtn).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hôm nay' }));
+    expect(await screen.findByText('8 từ')).toBeInTheDocument();
+    expect(screen.getByText('~6–8 phút')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Mức:\s*Tăng tốc/i })).toBeInTheDocument();
+  });
 });

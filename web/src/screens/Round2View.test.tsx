@@ -298,4 +298,47 @@ describe('Round2View & SprintScreen Round 2 integration', () => {
 
     expect(buildInitialSteps(allLoggedSession)).toEqual([]);
   });
+
+  it('Round2PairMatchView supports a 3-pair board, clears all 3 pairs, and advances on Tiếp', () => {
+    const threePairBoard: PairMatchBoard = {
+      board_index: 0,
+      pairs: [
+        { word_id: 1, term: 'align on', meaning_vi: 'thống nhất về' },
+        { word_id: 2, term: 'mitigate', meaning_vi: 'giảm thiểu' },
+        { word_id: 3, term: 'bottleneck', meaning_vi: 'nút thắt cổ chai' },
+      ],
+    };
+
+    const onAnswer = vi.fn();
+    const onMistake = vi.fn();
+    const onNext = vi.fn();
+
+    render(
+      <Round2PairMatchView
+        board={threePairBoard}
+        onAnswer={onAnswer}
+        onMistake={onMistake}
+        onNext={onNext}
+      />
+    );
+
+    expect(screen.getByText('0/3 cặp')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'align on' }));
+    fireEvent.click(screen.getByRole('button', { name: 'thống nhất về' }));
+    expect(screen.getByText('1/3 cặp')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'mitigate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'giảm thiểu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'bottleneck' }));
+    fireEvent.click(screen.getByRole('button', { name: 'nút thắt cổ chai' }));
+
+    expect(screen.getByText('3/3 cặp')).toBeInTheDocument();
+    expect(onAnswer).toHaveBeenCalledTimes(3);
+    expect(onMistake).not.toHaveBeenCalled();
+
+    const nextBtn = screen.getByRole('button', { name: /Tiếp/i });
+    fireEvent.click(nextBtn);
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
 });
