@@ -108,6 +108,13 @@ type SessionCompletion struct {
 	DurationSeconds int `json:"duration_seconds"`
 }
 
+// FreezeStateUpdate carries an updated freeze balance and milestone to persist atomically
+// during session completion.
+type FreezeStateUpdate struct {
+	Freezes       int
+	LastMilestone int
+}
+
 // ReviewLog represents an append-only answer log entry for a session.
 type ReviewLog struct {
 	ID           int64  `json:"id"`

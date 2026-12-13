@@ -164,11 +164,10 @@ func SettleStreakFreezes(in FreezeSettlementInput) FreezeSettlementResult {
 }
 
 // EvaluateFreezeMilestone awards one freeze (up to the cap) when the streak reaches a new
-// multiple of FreezeMilestoneInterval.
+// multiple of FreezeMilestoneInterval. Milestone resets are handled exclusively by
+// SettleStreakFreezes when a streak actually breaks (StreakBroken == true), so an
+// unsettled 00:00-03:59 grace window never wipes lastMilestone prematurely.
 func EvaluateFreezeMilestone(currentStreak, freezes, lastMilestone int) (newFreezes, newLastMilestone int, earned bool) {
-	if currentStreak < lastMilestone {
-		lastMilestone = 0
-	}
 	newFreezes, newLastMilestone = freezes, lastMilestone
 	milestone := (currentStreak / FreezeMilestoneInterval) * FreezeMilestoneInterval
 	if milestone >= FreezeMilestoneInterval && milestone > lastMilestone {

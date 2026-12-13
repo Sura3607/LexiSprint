@@ -1100,3 +1100,71 @@ func TestLazySettlementOnSessionEndpointsAndAllUsersLoop(t *testing.T) {
 	}
 }
 
+func TestSessionComplete_Before4AMAfterMissedDayPreservesMilestone(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	wordIDs := seedTestWords(t, store, "2026-12-01", 8)
+	loc, _ := time.LoadLocation("Asia/Ho_Chi_Minh")
+
+	// User completed Dec 1..7, earned 1 freeze at milestone 7, settled through Dec 7, and missed Dec 8.
+	for d := 1; d <= 7; d++ {
+		seedCompletedDay(t, store, db.DefaultLocalUserID, fmt.Sprintf("2026-12-%02d", d))
+	}
+	if err := store.ApplyStreakFreezeSettlementTx(ctx, db.DefaultLocalUserID, "2026-12-07", 1, 7, nil); err != nil {
+		t.Fatalf("ApplyStreakFreezeSettlementTx: %v", err)
+	}
+
+	now := time.Date(2026, 12, 9, 3, 30, 0, 0, loc)
+	router := NewRouter(Dependencies{
+		Timezone: "Asia/Ho_Chi_Minh",
+		Store:    store,
+		Now:      func() time.Time { return now },
+	})
+
+	// Completing a sprint at 03:30 on Dec 9 (before 04:00 cutoff):
+	// Dec 8 is not settled yet, so current_streak is 1, freeze is still 1,
+	// and last_freeze_milestone MUST remain 7 (not prematurely reset to 0).
+	resEarly := completeOneWordSprint(t, router, wordIDs[0])
+	if resEarly["current_streak"] != float64(1) ||
+		resEarly["streak_freezes"] != float64(1) ||
+		resEarly["freeze_earned_today"] != false {
+		t.Fatalf("03:30 complete = %+v, want streak=1 freezes=1 earned=false", resEarly)
+	}
+	userAfterEarly, err := store.GetUserByID(ctx, db.DefaultLocalUserID)
+	if err != nil {
+		t.Fatalf("GetUserByID after 03:30: %v", err)
+	}
+	if userAfterEarly.LastFreezeMilestone != 7 || userAfterEarly.StreakFreezes != 1 {
+		t.Fatalf("expected LastFreezeMilestone=7 StreakFreezes=1 after 03:30 complete, got %+v", userAfterEarly)
+	}
+
+	// After 04:00 on Dec 9: settlement freezes Dec 8, restores streak to 8, consumes freeze -> 0.
+	now = time.Date(2026, 12, 9, 4, 5, 0, 0, loc)
+	statsRec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+	if statsRec.Code != http.StatusOK {
+		t.Fatalf("stats after 04:00 status = %d (%s)", statsRec.Code, statsRec.Body.String())
+	}
+	var statsBody struct {
+		CurrentStreak int      `json:"current_streak"`
+		StreakFreezes int      `json:"streak_freezes"`
+		FrozenDates   []string `json:"frozen_dates"`
+	}
+	if err := json.Unmarshal(statsRec.Body.Bytes(), &statsBody); err != nil {
+		t.Fatalf("unmarshal stats: %v", err)
+	}
+	if statsBody.CurrentStreak != 8 || statsBody.StreakFreezes != 0 ||
+		len(statsBody.FrozenDates) != 1 || statsBody.FrozenDates[0] != "2026-12-08" {
+		t.Fatalf("stats after 04:00 = %+v, want streak=8 freezes=0 frozen=[2026-12-08]", statsBody)
+	}
+
+	// Completing another sprint on Dec 9 at 04:10 must NOT double-award milestone 7.
+	now = time.Date(2026, 12, 9, 4, 10, 0, 0, loc)
+	resAfter := completeOneWordSprint(t, router, wordIDs[0])
+	if resAfter["current_streak"] != float64(8) ||
+		resAfter["streak_freezes"] != float64(0) ||
+		resAfter["freeze_earned_today"] != false {
+		t.Fatalf("04:10 complete = %+v, want streak=8 freezes=0 earned=false (no double milestone 7)", resAfter)
+	}
+}
+
+

@@ -147,6 +147,20 @@ func (s *Store) CompleteSessionTx(
 	srsUpdates []SRSState,
 	localDate string,
 ) error {
+	return s.CompleteSessionWithFreezeTx(ctx, sessionID, stats, srsUpdates, localDate, nil)
+}
+
+// CompleteSessionWithFreezeTx atomically transitions an in_progress session to completed,
+// updates each word's SRS state, upserts daily_stats for localDate, and optionally persists
+// updated streak freeze balance/milestone state for the active user in the same transaction.
+func (s *Store) CompleteSessionWithFreezeTx(
+	ctx context.Context,
+	sessionID string,
+	stats SessionCompletion,
+	srsUpdates []SRSState,
+	localDate string,
+	freezeUpdate *FreezeStateUpdate,
+) error {
 	userID := UserIDFromContext(ctx)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -232,6 +246,27 @@ func (s *Store) CompleteSessionTx(
 		return fmt.Errorf("db: upsert daily_stats: %w", err)
 	}
 
+	if freezeUpdate != nil {
+		uRes, err := tx.ExecContext(ctx, `
+			UPDATE users
+			SET streak_freezes = ?,
+			    last_freeze_milestone = ?,
+			    updated_at = CURRENT_TIMESTAMP
+			WHERE id = ?`,
+			freezeUpdate.Freezes, freezeUpdate.LastMilestone, userID,
+		)
+		if err != nil {
+			return fmt.Errorf("db: update user freeze state: %w", err)
+		}
+		uAffected, err := uRes.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("db: user freeze state rows affected: %w", err)
+		}
+		if uAffected == 0 {
+			return sql.ErrNoRows
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("db: commit complete session tx: %w", err)
 	}
@@ -240,30 +275,7 @@ func (s *Store) CompleteSessionTx(
 
 // ListCompletedDates returns distinct local_date values from daily_stats for the active user with at least one completed sprint, ordered ascending.
 func (s *Store) ListCompletedDates(ctx context.Context) ([]string, error) {
-	userID := UserIDFromContext(ctx)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT local_date
-		FROM daily_stats
-		WHERE user_id = ? AND sprints_completed > 0
-		ORDER BY local_date ASC`, userID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("db: list completed dates: %w", err)
-	}
-	defer rows.Close()
-
-	dates := make([]string, 0)
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			return nil, fmt.Errorf("db: scan completed date: %w", err)
-		}
-		dates = append(dates, d)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("db: iterate completed dates: %w", err)
-	}
-	return dates, nil
+	return listCompletedDatesWith(ctx, s.db, UserIDFromContext(ctx))
 }
 
 // RecordSyncRun inserts an audit entry into sync_runs for the active user.

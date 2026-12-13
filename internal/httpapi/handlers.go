@@ -86,54 +86,30 @@ func (h *apiHandler) settleUserStreakFreezes(ctx context.Context, nowLocal time.
 	return SettleUserStreakFreezes(ctx, h.store, nowLocal)
 }
 
-// SettleUserStreakFreezes loads the active user, completed dates, and frozen dates,
-// runs srs.SettleStreakFreezes at nowLocal, and persists any state changes atomically.
+// SettleUserStreakFreezes atomically loads the active user, completed dates, and frozen dates
+// inside a single SQLite transaction, runs srs.SettleStreakFreezes at nowLocal, and persists any changes.
 func SettleUserStreakFreezes(ctx context.Context, store *db.Store, nowLocal time.Time) (*db.User, error) {
 	if store == nil {
 		return nil, nil
 	}
 	userID := db.UserIDFromContext(ctx)
-	user, err := store.GetUserByID(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	completedDates, err := store.ListCompletedDates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	frozenDates, err := store.ListFrozenDates(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	res := srs.SettleStreakFreezes(srs.FreezeSettlementInput{
-		CompletedDates:  completedDates,
-		FrozenDates:     frozenDates,
-		NowLocal:        nowLocal,
-		LastSettledDate: user.LastStreakSettledDate,
-		Freezes:         user.StreakFreezes,
-		LastMilestone:   user.LastFreezeMilestone,
-	})
-	if len(res.NewlyFrozenDates) > 0 ||
-		res.Freezes != user.StreakFreezes ||
-		res.LastMilestone != user.LastFreezeMilestone ||
-		res.SettledThrough != user.LastStreakSettledDate ||
-		res.StreakBroken {
-		if err := store.ApplyStreakFreezeSettlementTx(
-			ctx,
-			user.ID,
-			res.SettledThrough,
-			res.Freezes,
-			res.LastMilestone,
-			res.NewlyFrozenDates,
-		); err != nil {
-			return nil, err
+	return store.SettleStreakFreezesTx(ctx, userID, func(snap db.StreakSettlementSnapshot) db.StreakSettlementPlan {
+		res := srs.SettleStreakFreezes(srs.FreezeSettlementInput{
+			CompletedDates:  snap.CompletedDates,
+			FrozenDates:     snap.FrozenDates,
+			NowLocal:        nowLocal,
+			LastSettledDate: snap.User.LastStreakSettledDate,
+			Freezes:         snap.User.StreakFreezes,
+			LastMilestone:   snap.User.LastFreezeMilestone,
+		})
+		return db.StreakSettlementPlan{
+			NewlyFrozenDates: res.NewlyFrozenDates,
+			Freezes:          res.Freezes,
+			LastMilestone:    res.LastMilestone,
+			SettledThrough:   res.SettledThrough,
+			Changed:          res.StreakBroken,
 		}
-		user.StreakFreezes = res.Freezes
-		user.LastFreezeMilestone = res.LastMilestone
-		user.LastStreakSettledDate = res.SettledThrough
-	}
-	return user, nil
+	})
 }
 
 // SettleAllUsersStreakFreezes runs streak freeze settlement for every user in the given timezone.
@@ -626,7 +602,27 @@ func (h *apiHandler) handleSessionComplete(w http.ResponseWriter, r *http.Reques
 		DurationSeconds: req.DurationSeconds,
 	}
 
-	err = h.store.CompleteSessionTx(r.Context(), sessionID, completion, srsUpdates, nowLocal.Format("2006-01-02"))
+	newFreezes, newLastMilestone, freezeEarnedToday := srs.EvaluateFreezeMilestone(
+		res.CurrentStreak,
+		user.StreakFreezes,
+		user.LastFreezeMilestone,
+	)
+	var freezeUpdate *db.FreezeStateUpdate
+	if newFreezes != user.StreakFreezes || newLastMilestone != user.LastFreezeMilestone {
+		freezeUpdate = &db.FreezeStateUpdate{
+			Freezes:       newFreezes,
+			LastMilestone: newLastMilestone,
+		}
+	}
+
+	err = h.store.CompleteSessionWithFreezeTx(
+		r.Context(),
+		sessionID,
+		completion,
+		srsUpdates,
+		nowLocal.Format("2006-01-02"),
+		freezeUpdate,
+	)
 	if errors.Is(err, db.ErrSessionAlreadyCompleted) {
 		writeError(w, http.StatusConflict, "SESSION_ALREADY_COMPLETED", "session is already completed")
 		return
@@ -639,19 +635,6 @@ func (h *apiHandler) handleSessionComplete(w http.ResponseWriter, r *http.Reques
 		h.logger.Error("complete session tx failed", "session_id", sessionID, "err", err)
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to complete session")
 		return
-	}
-
-	newFreezes, newLastMilestone, freezeEarnedToday := srs.EvaluateFreezeMilestone(
-		res.CurrentStreak,
-		user.StreakFreezes,
-		user.LastFreezeMilestone,
-	)
-	if newFreezes != user.StreakFreezes || newLastMilestone != user.LastFreezeMilestone {
-		if err := h.store.UpdateUserFreezeState(r.Context(), user.ID, newFreezes, newLastMilestone); err != nil {
-			h.logger.Error("update user freeze state failed", "user_id", user.ID, "err", err)
-			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to update streak freeze state")
-			return
-		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

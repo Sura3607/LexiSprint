@@ -48,8 +48,9 @@ func TestEvaluateFreezeMilestone(t *testing.T) {
 		{"day 14", 14, 1, 7, 2, 14, true},
 		{"day 21 at cap", 21, 2, 14, 2, 21, false},
 		{"cap records milestone", 14, 2, 7, 2, 14, false},
-		{"streak reset clears milestone", 7, 0, 21, 1, 7, true},
-		{"streak reset below 7", 3, 1, 14, 1, 0, false},
+		{"preserves milestone while below prior milestone before settlement", 1, 1, 7, 1, 7, false},
+		{"does not re-award prior milestone while below it", 7, 0, 21, 0, 21, false},
+		{"does not reset below 7 without settlement break", 3, 1, 14, 1, 14, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
