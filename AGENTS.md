@@ -61,4 +61,5 @@ If code and specs diverge, update the spec in the same change (or ask the user i
 - Every bug fix or algorithm change in `internal/srs` or `internal/sync` must include table-driven Go tests (`go test ./...`).
 - Use structured logging (`log/slog`). Never log secrets, API keys, or Google service account credentials.
 - Never commit `.env`, `*.db`, `*.db-wal`, `*.db-shm`, or service account JSON files.
+- When opening a Pull Request that resolves GitHub issue(s), always include `Closes #<number>` (listing each resolved issue) in the PR description so GitHub automatically closes them on merge.
 - Keep responses and code comments concise and clear.
