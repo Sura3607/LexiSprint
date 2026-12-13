@@ -112,8 +112,8 @@ func TestSelectPool_BackfillAndRetentionFallback(t *testing.T) {
 		makeTestWord(4, "u4", "workplace", "verb", "m4", "Ex 4.", 2, "2026-12-11", "2026-12-08", 1),
 		makeTestWord(5, "u5", "workplace", "verb", "m5", "Ex 5.", 2, "2026-12-11", "2026-12-08", 1),
 		makeTestWord(6, "u6", "workplace", "verb", "m6", "Ex 6.", 1, "2026-12-11", "2026-12-10", 0),
-		makeTestWord(7, "u7", "workplace", "verb", "m7", "Ex 7.", 2, "2026-12-12", "2026-12-09", 0), // non-due unmastered
-		makeTestWord(8, "r8", "daily", "noun", "m8", "Ex 8.", 4, "2026-12-20", "2026-12-01 09:30:00", 0), // 10 days ago, SQLite datetime
+		makeTestWord(7, "u7", "workplace", "verb", "m7", "Ex 7.", 2, "2026-12-12", "2026-12-09", 0),            // non-due unmastered
+		makeTestWord(8, "r8", "daily", "noun", "m8", "Ex 8.", 4, "2026-12-20", "2026-12-01 09:30:00", 0),       // 10 days ago, SQLite datetime
 		makeTestWord(9, "r9", "daily", "noun", "m9", "Ex 9.", 4, "2026-12-21", "2026-12-03T10:00:00+07:00", 0), // 8 days ago, RFC3339
 	}
 
