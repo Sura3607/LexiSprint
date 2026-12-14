@@ -107,8 +107,7 @@ export function MasteryChart({
 
               <span
                 className={cn(
-                  'w-full text-center text-[10px] font-semibold leading-tight sm:text-[11px]',
-                  compact ? 'min-h-[24px] break-words' : 'truncate',
+                  'min-h-[26px] w-full break-words text-center text-[10px] font-semibold leading-tight sm:text-[11px]',
                   isSelected ? 'text-[#0F172A]' : 'text-[#64748B]'
                 )}
               >
@@ -160,7 +159,7 @@ export function MasteryChart({
               onClick={() => onInspectStage(activeStage.box)}
               whileTap={{ scale: 0.97 }}
               transition={SPRING_SNAPPY}
-              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 self-start rounded-full bg-[#007AFF]/10 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF] transition-colors hover:bg-[#007AFF]/18 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+              className="inline-flex min-h-[48px] cursor-pointer items-center justify-center gap-1.5 self-start rounded-full bg-[#007AFF]/10 px-4 py-2 text-xs font-semibold text-[#007AFF] transition-colors hover:bg-[#007AFF]/18 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
             >
               <span>{t('stages.viewWordsInStage', { count: activeCount })}</span>
               <ArrowRightIcon size={14} />

@@ -35,6 +35,17 @@ const SECTION_MAX_WIDTH: Record<DeviceMode, string> = {
   desktop: 'max-w-[1040px]',
 };
 
+function formatSyncTimestamp(iso: string): string {
+  const trimmed = iso.trim();
+  if (!trimmed) return trimmed;
+  const ms = Date.parse(trimmed);
+  if (Number.isNaN(ms)) return trimmed;
+  return new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(ms));
+}
+
 export function ProgressScreen({
   stats,
   loading,
@@ -147,9 +158,11 @@ export function ProgressScreen({
       <div
         data-testid="progress-charts-grid"
         className={
-          mode === 'desktop' || mode === 'tablet'
+          mode === 'desktop'
             ? 'grid grid-cols-2 items-stretch gap-5'
-            : 'flex flex-col gap-4'
+            : mode === 'tablet'
+              ? 'grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2'
+              : 'flex flex-col gap-4'
         }
       >
         <GlassCard variant="secondary" className="flex flex-col gap-4 p-6">
@@ -165,6 +178,7 @@ export function ProgressScreen({
           <MasteryChart
             distribution={stats?.box_distribution}
             totalWords={totalWords}
+            compact={mode === 'mobile'}
             onInspectStage={onInspectStage}
           />
         </GlassCard>
@@ -224,8 +238,11 @@ export function ProgressScreen({
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>{t('progress.lastTime')}</span>
-              <span className="font-medium text-[#0F172A] tabular-nums">
-                {lastSync.finished_at}
+              <span
+                data-testid="last-sync-time"
+                className="font-medium text-[#0F172A] tabular-nums"
+              >
+                {formatSyncTimestamp(lastSync.finished_at)}
               </span>
             </div>
 

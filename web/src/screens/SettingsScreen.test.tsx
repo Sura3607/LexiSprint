@@ -94,6 +94,11 @@ describe('SettingsScreen', () => {
       await screen.findByText(/Đã lưu link Google Sheet và đồng bộ xong/i)
     ).toBeInTheDocument();
 
+    expect(screen.queryByText(/ô bên cạnh/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Dán link vào mục Liên kết Google Sheet & Đồng bộ/i)
+    ).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /Đăng xuất/i }));
     await waitFor(() => {
       expect(onLogout).toHaveBeenCalledTimes(1);

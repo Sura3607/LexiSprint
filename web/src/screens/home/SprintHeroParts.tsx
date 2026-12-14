@@ -299,7 +299,7 @@ export function PaceBadgeButton({ vm }: { vm: HomeViewModel }) {
       onClick={vm.onOpenSettings}
       whileTap={{ scale: 0.96 }}
       transition={SPRING_SNAPPY}
-      className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+      className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[48px] cursor-pointer items-center gap-1.5 rounded-full border border-white/85 px-4 py-2 text-xs font-semibold text-[#007AFF] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
     >
       <SettingsIcon size={14} />
       <span>{t('home.pacePill', { label: paceLabel })}</span>
