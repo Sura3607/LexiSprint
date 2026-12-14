@@ -46,7 +46,7 @@ export function HomeTablet({ vm }: { vm: HomeViewModel }) {
         </div>
       </GlassCard>
 
-      <div className="grid grid-cols-2 items-start gap-4">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         <MasterySummaryCard vm={vm} />
         <StreakSummaryCard vm={vm} showHeatmap />
       </div>

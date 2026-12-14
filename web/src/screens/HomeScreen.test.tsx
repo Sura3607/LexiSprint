@@ -298,6 +298,9 @@ describe('HomeScreen & NavChrome', () => {
     const tabletRoot = screen.getByTestId('home-tablet-layout');
     expect(tabletRoot).toBeInTheDocument();
     expect(tabletRoot.className).toContain('max-w-[920px]');
+    const tabletBottomGrid = tabletRoot.lastElementChild;
+    expect(tabletBottomGrid?.className).toContain('grid-cols-1');
+    expect(tabletBottomGrid?.className).toContain('lg:grid-cols-2');
 
     const startBtn = screen.getByRole('button', { name: /Bắt đầu ngay/i });
     expect(startBtn).toBeDisabled();
@@ -439,6 +442,7 @@ describe('HomeScreen & NavChrome', () => {
 
       const pacePill = screen.getByRole('button', { name: /Mức:\s*Nhẹ/i });
       expect(pacePill).toBeInTheDocument();
+      expect(pacePill.className).toContain('min-h-[48px]');
       fireEvent.click(pacePill);
       expect(onOpenSettings).toHaveBeenCalledTimes(1);
 

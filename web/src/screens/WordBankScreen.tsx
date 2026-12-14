@@ -36,6 +36,8 @@ const CATEGORY_FILTERS: Array<{ labelKey?: 'common.all'; label?: string; value: 
   { label: 'general', value: 'general' },
 ];
 
+export const WORD_BANK_PAGE_SIZE = 24;
+
 export function WordBankScreen({
   initialBox,
   syncing = false,
@@ -72,7 +74,7 @@ export function WordBankScreen({
       listWordsFn({
         box: selectedBox,
         category: selectedCategory,
-        limit: 100,
+        limit: WORD_BANK_PAGE_SIZE,
       })
     )
       .then((res) => {
@@ -112,7 +114,7 @@ export function WordBankScreen({
       const res = await listWordsFn({
         box: selectedBox,
         category: selectedCategory,
-        limit: 100,
+        limit: WORD_BANK_PAGE_SIZE,
         offset: words.length,
       });
       if (gen !== filterGenRef.current) {

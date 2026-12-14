@@ -82,7 +82,7 @@ function makeListResponse(words: WordItem[]): WordListResponse {
   return {
     words,
     total: words.length,
-    limit: 100,
+    limit: 24,
     offset: 0,
   };
 }
@@ -108,7 +108,7 @@ describe('WordBankScreen', () => {
       expect(listWordsFn).toHaveBeenCalledWith({
         box: undefined,
         category: '',
-        limit: 100,
+        limit: 24,
       });
     });
 
@@ -167,7 +167,7 @@ describe('WordBankScreen', () => {
       expect(listWordsFn).toHaveBeenLastCalledWith({
         box: 1,
         category: '',
-        limit: 100,
+        limit: 24,
       });
     });
     expect(b1Chip).toHaveAttribute('aria-pressed', 'true');
@@ -182,7 +182,7 @@ describe('WordBankScreen', () => {
       expect(listWordsFn).toHaveBeenLastCalledWith({
         box: 1,
         category: 'developer',
-        limit: 100,
+        limit: 24,
       });
     });
     expect(devChip).toHaveAttribute('aria-pressed', 'true');
@@ -232,13 +232,13 @@ describe('WordBankScreen', () => {
       .mockResolvedValueOnce({
         words: [sampleWords[0]],
         total: 2,
-        limit: 100,
+        limit: 24,
         offset: 0,
       })
       .mockResolvedValueOnce({
         words: [sampleWords[0], sampleWords[1]],
         total: 2,
-        limit: 100,
+        limit: 24,
         offset: 1,
       });
 
@@ -261,7 +261,7 @@ describe('WordBankScreen', () => {
       expect(listWordsFn).toHaveBeenLastCalledWith({
         box: undefined,
         category: '',
-        limit: 100,
+        limit: 24,
         offset: 1,
       });
     });
@@ -355,7 +355,7 @@ describe('WordBankScreen', () => {
       expect(listWordsFn).toHaveBeenCalledWith({
         box: 1,
         category: '',
-        limit: 100,
+        limit: 24,
       });
     });
 
@@ -407,7 +407,10 @@ describe('ProgressScreen', () => {
     expect(within(heatmapGrid).getAllByRole('button')).toHaveLength(49);
 
     expect(screen.getByText(/success/i)).toBeInTheDocument();
-    expect(screen.getByText(/2026-12-10T06:00:00\+07:00/)).toBeInTheDocument();
+    expect(screen.queryByText(/2026-12-10T06:00:00\+07:00/)).not.toBeInTheDocument();
+    const syncTime = screen.getByTestId('last-sync-time');
+    expect(syncTime.textContent?.trim()).not.toBe('');
+    expect(syncTime.textContent).not.toContain('T06:00:00');
     const insertedRow = screen.getByText(/Thêm mới:/i);
     expect(insertedRow).toHaveTextContent('Thêm mới: 5');
 
@@ -483,7 +486,9 @@ describe('ProgressScreen', () => {
     );
 
     expect(section.className).toContain('max-w-[920px]');
-    expect(screen.getByTestId('progress-charts-grid').className).toContain('grid-cols-2');
+    const tabletCharts = screen.getByTestId('progress-charts-grid');
+    expect(tabletCharts.className).toContain('grid-cols-1');
+    expect(tabletCharts.className).toContain('lg:grid-cols-2');
 
     rerender(
       <ProgressScreen
@@ -499,6 +504,36 @@ describe('ProgressScreen', () => {
     const mobileCharts = screen.getByTestId('progress-charts-grid');
     expect(mobileCharts.className).toContain('flex-col');
     expect(mobileCharts.className).not.toContain('grid-cols-2');
+    expect(mobileCharts.querySelector('.h-\\[76px\\]')).toBeInTheDocument();
+  });
+
+  it('formats last_sync timestamp instead of showing raw ISO string, and keeps MasteryChart labels non-truncated with 48px inspect button', () => {
+    render(
+      <ProgressScreen
+        deviceMode="tablet"
+        stats={{
+          ...sampleStats,
+          last_sync: {
+            status: 'success',
+            finished_at: '2026-12-13T15:33:29Z',
+            rows_inserted: 10,
+            rows_updated: 0,
+            rows_skipped: 0,
+            error_message: '',
+          },
+        }}
+        loading={false}
+        onTriggerSync={vi.fn()}
+        onInspectStage={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText('2026-12-13T15:33:29Z')).not.toBeInTheDocument();
+    const stageLabel = screen.getAllByText('Thành thạo')[0];
+    expect(stageLabel.className).not.toContain('truncate');
+    expect(stageLabel.className).toContain('break-words');
+    const inspectBtn = screen.getByRole('button', { name: /Xem \d+ từ ở bậc này/i });
+    expect(inspectBtn.className).toContain('min-h-[48px]');
   });
 
   it('omits freeze pill and notice when absent, and renders freeze pill, recent notice, and frozen heatmap cells when present', () => {

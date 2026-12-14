@@ -261,7 +261,7 @@
     "copiedPrompt": "Đã sao chép Prompt!",
     "step3Title": "3. Mở chia sẻ chỉ đọc (Read-only)",
     "step3Desc": "Trong Google Sheets, bấm Chia sẻ (Share) → Quyền truy cập chung → chọn \"Bất kỳ ai có đường liên kết\" (Anyone with the link) với quyền \"Người xem\" (Viewer).",
-    "step4Title": "4. Dán link vào ô bên cạnh & Đồng bộ",
+    "step4Title": "4. Dán link vào mục Liên kết Google Sheet & Đồng bộ",
     "step4Desc": "Bấm Sao chép đường liên kết (Copy link), dán vào ô Link Google Sheet rồi nhấn \"Lưu & Đồng bộ ngay\" để nạp từ vào LexiSprint."
   }
 }
