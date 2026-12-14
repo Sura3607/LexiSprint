@@ -131,12 +131,122 @@ func TestGoogleAuthFlowAndUserSettings(t *testing.T) {
 		t.Fatalf("expected normalized gviz/tq url in response, got %s", rec.Body.String())
 	}
 
-	// 6. GET /api/auth/me now returns Alice with her saved sheet_url.
+	// 6. GET /api/auth/me now returns Alice with her saved sheet_url and default daily_pace.
 	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	meReq.AddCookie(sessCookie)
 	rec = httptest.NewRecorder()
 	router.ServeHTTP(rec, meReq)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "alice@gmail.com") {
 		t.Fatalf("expected authenticated Alice in /api/auth/me, got %d %s", rec.Code, rec.Body.String())
+	}
+	var meAfter struct {
+		User struct {
+			DailyPace string `json:"daily_pace"`
+			SheetURL  string `json:"sheet_url"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meAfter); err != nil {
+		t.Fatalf("unmarshal /api/auth/me: %v", err)
+	}
+	if meAfter.User.DailyPace != "medium" {
+		t.Fatalf("default user daily_pace = %q, want medium", meAfter.User.DailyPace)
+	}
+
+	// 7. GET /api/settings returns daily_pace=medium.
+	getSetReq := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	getSetReq.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, getSetReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/settings status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var settingsBody struct {
+		SheetURL  string `json:"sheet_url"`
+		SheetTab  string `json:"sheet_tab"`
+		DailyPace string `json:"daily_pace"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &settingsBody); err != nil {
+		t.Fatalf("unmarshal GET /api/settings: %v", err)
+	}
+	if settingsBody.DailyPace != "medium" {
+		t.Fatalf("GET /api/settings daily_pace = %q, want medium", settingsBody.DailyPace)
+	}
+
+	// 8. Invalid daily_pace returns 400 INVALID_DAILY_PACE.
+	for _, invalidBody := range []string{`{"daily_pace":"turbo"}`, `{"daily_pace":""}`} {
+		badPaceReq := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(invalidBody))
+		badPaceReq.AddCookie(sessCookie)
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, badPaceReq)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("PUT %s status=%d, want 400 body=%s", invalidBody, rec.Code, rec.Body.String())
+		}
+		var errEnv struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &errEnv); err != nil {
+			t.Fatalf("invalid error json: %v", err)
+		}
+		if errEnv.Error.Code != "INVALID_DAILY_PACE" {
+			t.Fatalf("PUT %s error.code=%q, want INVALID_DAILY_PACE", invalidBody, errEnv.Error.Code)
+		}
+	}
+
+	// 9. Pace-only update (omitted sheet_url OR empty sheet_url with daily_pace set) preserves sheet_url and sync_state.
+	alice, err := store.GetUserByGoogleSub(t.Context(), "sub-alice")
+	if err != nil {
+		t.Fatalf("GetUserByGoogleSub: %v", err)
+	}
+	ctxAlice := db.WithUserID(t.Context(), alice.ID)
+	if err := store.SaveSyncState(ctxAlice, db.SyncState{LastCSVHash: "keep-my-hash"}); err != nil {
+		t.Fatalf("SaveSyncState: %v", err)
+	}
+
+	paceOnlyReq := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"daily_pace":"low"}`))
+	paceOnlyReq.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, paceOnlyReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT pace-only status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &settingsBody)
+	if settingsBody.DailyPace != "low" || settingsBody.SheetURL == "" {
+		t.Fatalf("pace-only update unexpected body: %+v", settingsBody)
+	}
+	stAfterPace, err := store.GetSyncState(ctxAlice)
+	if err != nil || stAfterPace.LastCSVHash != "keep-my-hash" {
+		t.Fatalf("pace-only update wiped sync_state: %+v err=%v", stAfterPace, err)
+	}
+
+	// Empty sheet_url + daily_pace set is also treated as pace-only update leaving sheet fields & sync_state untouched.
+	emptySheetPaceReq := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"sheet_url":"","daily_pace":"high"}`))
+	emptySheetPaceReq.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, emptySheetPaceReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT empty sheet + pace status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &settingsBody)
+	if settingsBody.DailyPace != "high" || settingsBody.SheetURL == "" {
+		t.Fatalf("empty sheet + pace unexpected body: %+v", settingsBody)
+	}
+	stAfterEmptySheetPace, err := store.GetSyncState(ctxAlice)
+	if err != nil || stAfterEmptySheetPace.LastCSVHash != "keep-my-hash" {
+		t.Fatalf("empty sheet + pace wiped sync_state: %+v err=%v", stAfterEmptySheetPace, err)
+	}
+
+	// Sheet-only update (daily_pace omitted) leaves daily_pace unchanged.
+	sheetOnlyReq := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewBufferString(`{"sheet_url":"https://docs.google.com/spreadsheets/d/1JjxeEodq1MczRdn0aIOUQNjHUkQpCbtRRLZXiyTRC2Y/edit?usp=sharing","sheet_tab":"Work"}`))
+	sheetOnlyReq.AddCookie(sessCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, sheetOnlyReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT sheet-only status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &settingsBody)
+	if settingsBody.DailyPace != "high" || settingsBody.SheetTab != "Work" {
+		t.Fatalf("sheet-only update unexpected body: %+v", settingsBody)
 	}
 }

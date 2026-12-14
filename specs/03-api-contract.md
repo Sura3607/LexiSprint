@@ -14,7 +14,7 @@ All API endpoints are served under `/api/*` by the Go backend. Responses use `ap
   }
   ```
 - **Auth (Optional):** If `APP_AUTH_TOKEN` is set in the environment, API endpoints (except `GET /api/health`) require `Authorization: Bearer <token>` or the `lexisprint_token=<token>` cookie. Missing or invalid credentials return `401 Unauthorized` with code `UNAUTHORIZED`.
-- **Error Codes:** `UNAUTHORIZED` (`401`), `INVALID_REQUEST` (`400`), `NOT_FOUND` (`404`), `SESSION_NOT_FOUND` (`404`), `SESSION_ALREADY_COMPLETED` (`409`), `INSUFFICIENT_WORDS` (`422`), `SYNC_NOT_CONFIGURED` (`503`), `SYNC_FAILED` (`502`), `INTERNAL_ERROR` (`500`). Unknown `/api/*` paths return `404 NOT_FOUND`.
+- **Error Codes:** `UNAUTHORIZED` (`401`), `INVALID_REQUEST` (`400`), `INVALID_JSON` (`400`), `INVALID_SHEET_URL` (`400`), `INVALID_DAILY_PACE` (`400`), `NOT_FOUND` (`404`), `USER_NOT_FOUND` (`404`), `SESSION_NOT_FOUND` (`404`), `SESSION_ALREADY_COMPLETED` (`409`), `INSUFFICIENT_WORDS` (`422`), `SYNC_NOT_CONFIGURED` (`503`), `SYNC_FAILED` (`502`), `INTERNAL_ERROR` (`500`). Unknown `/api/*` paths return `404 NOT_FOUND`.
 
 ---
 
@@ -45,11 +45,23 @@ Dashboard overview shown on the Home screen.
   "current_streak": 7,
   "longest_streak": 14,
   "completed_today": false,
+  "completed_dates": ["2026-12-09"],
   "due_counts": {
-    "new": 3,
+    "new": 18,
     "unmastered": 5,
     "retention_check": 2,
     "total_words": 124
+  },
+  "sprint_plan": {
+    "pace": "medium",
+    "new_limit": 5,
+    "review_limit": 6,
+    "retention_limit": 2,
+    "planned_new": 5,
+    "planned_unmastered": 5,
+    "planned_retention": 2,
+    "planned_total": 12,
+    "estimated_minutes": "4–5"
   },
   "box_distribution": {
     "0": 18,
@@ -69,12 +81,14 @@ Dashboard overview shown on the Home screen.
   }
 }
 ```
-(`last_sync` is `null` if no sync runs have occurred yet.)
+- `sprint_plan` reflects `srs.SelectPoolWithConfig` using the user's configured `daily_pace` (`low` | `medium` | `high`). When the user has fewer than 4 words total, `planned_*` counts are `0` while limits and `estimated_minutes` reflect the configured preset.
+- `due_counts` reports raw database counts (`new`, `unmastered`, `retention_check`, `total_words`) unchanged.
+- `last_sync` is `null` if no sync runs have occurred yet.
 
 ---
 
 ### 3. `POST /api/session/start`
-Creates a new 4-round sprint session (or resumes an existing `in_progress` session for today if `resume=true`). An empty request body defaults to `{"resume": true}`.
+Creates a new 4-round sprint session (or resumes an existing `in_progress` session for today if `resume=true`) using the user's configured `daily_pace` preset (`low` | `medium` | `high`). An empty request body defaults to `{"resume": true}`.
 
 **Request:**
 ```json
@@ -236,3 +250,52 @@ Manually triggers a 1-way sync from Google Sheets into SQLite.
 }
 ```
 - **Errors:** `503 SYNC_NOT_CONFIGURED`, `502 SYNC_FAILED`.
+
+---
+
+### 8. `GET /api/auth/me`
+Returns the current auth mode (`google` | `token` | `local`), authentication status, and user profile (`id`, `email`, `name`, `avatar_url`, `sheet_url`, `sheet_tab`, `daily_pace`).
+
+---
+
+### 9. `GET /api/settings`
+Returns the user's Google Sheet settings and daily sprint pace.
+
+**Response `200 OK`:**
+```json
+{
+  "sheet_url": "https://docs.google.com/spreadsheets/d/.../edit",
+  "sheet_tab": "Inbox",
+  "normalized_csv_url": "https://docs.google.com/spreadsheets/d/.../gviz/tq?tqx=out:csv&sheet=Inbox",
+  "daily_pace": "medium",
+  "last_sync": null
+}
+```
+
+---
+
+### 10. `PUT /api/settings`
+Updates the user's Google Sheet link, daily sprint pace, or both.
+
+**Request:**
+```json
+{
+  "sheet_url": "https://docs.google.com/spreadsheets/d/.../edit",
+  "sheet_tab": "Inbox",
+  "daily_pace": "low"
+}
+```
+- All fields are optional, but at least one of `sheet_url` or `daily_pace` must be provided (`400 INVALID_REQUEST` otherwise).
+- `daily_pace` must be one of `low`, `medium`, or `high`; any other value returns `400 INVALID_DAILY_PACE`.
+- **Pace-only update:** When `daily_pace` is provided and `sheet_url` is omitted or empty (`""`), only `daily_pace` is updated; `sheet_url`, `sheet_tab`, and `sync_state` are left untouched.
+
+**Response `200 OK`:**
+```json
+{
+  "sheet_url": "https://docs.google.com/spreadsheets/d/.../edit",
+  "sheet_tab": "Inbox",
+  "normalized_csv_url": "https://docs.google.com/spreadsheets/d/.../gviz/tq?tqx=out:csv&sheet=Inbox",
+  "daily_pace": "low"
+}
+```
+- **Errors:** `400 INVALID_JSON`, `400 INVALID_REQUEST`, `400 INVALID_SHEET_URL`, `400 INVALID_DAILY_PACE`, `404 USER_NOT_FOUND`.

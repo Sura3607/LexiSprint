@@ -17,6 +17,7 @@ import {
   startSession,
   triggerSync,
   type AuthMode,
+  type DailyPace,
   type SessionStartResponse,
   type StatsSummary,
   type UserProfile,
@@ -162,6 +163,20 @@ export function App() {
     setCurrentUser((prev) =>
       prev ? { ...prev, sheet_url: sheetUrl, sheet_tab: sheetTab } : prev
     );
+  }, []);
+
+  const handlePaceChanged = useCallback(
+    async (pace: DailyPace) => {
+      setCurrentUser((prev) =>
+        prev ? { ...prev, daily_pace: pace } : prev
+      );
+      await loadStats();
+    },
+    [loadStats]
+  );
+
+  const handleOpenSettings = useCallback(() => {
+    setActiveTab('settings');
   }, []);
 
   const handleTriggerSync = useCallback(async () => {
@@ -396,6 +411,7 @@ export function App() {
                       onStartSprint={handleStartSprint}
                       onTriggerSync={handleTriggerSync}
                       onInspectStage={handleInspectStage}
+                      onOpenSettings={handleOpenSettings}
                     />
                   )}
 
@@ -428,6 +444,7 @@ export function App() {
                       onTriggerSync={handleTriggerSync}
                       onLogout={handleLogout}
                       onSettingsUpdated={handleSettingsUpdated}
+                      onPaceChanged={handlePaceChanged}
                     />
                   )}
                 </>

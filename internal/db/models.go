@@ -30,6 +30,7 @@ type User struct {
 	AvatarURL string `json:"avatar_url"`
 	SheetURL  string `json:"sheet_url"`
 	SheetTab  string `json:"sheet_tab"`
+	DailyPace string `json:"daily_pace"`
 	CreatedAt string `json:"created_at,omitempty"`
 	UpdatedAt string `json:"updated_at,omitempty"`
 }

@@ -2,10 +2,12 @@ import { useTranslation } from 'react-i18next';
 import '../../i18n';
 import { GlassCard } from '../../components/GlassCard';
 import {
+  EstimatedTimeLabel,
   HomeErrorAlert,
   HomeHeader,
   InsufficientWordsCard,
   MasterySummaryCard,
+  PaceBadgeButton,
   QueuePills,
   SprintMiniStepper,
   SprintRing,
@@ -38,9 +40,8 @@ export function HomeTablet({ vm }: { vm: HomeViewModel }) {
           <InsufficientWordsCard vm={vm} />
           <div className="flex w-full flex-wrap items-center gap-3">
             <StartSprintButton vm={vm} className="flex-1 min-w-[200px]" />
-            <span className="text-xs font-medium text-[#64748B]">
-              {t('home.estimatedTime')}
-            </span>
+            <PaceBadgeButton vm={vm} />
+            <EstimatedTimeLabel vm={vm} />
           </div>
         </div>
       </GlassCard>

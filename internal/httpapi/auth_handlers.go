@@ -9,6 +9,7 @@ import (
 
 	"github.com/lexisprint/lexisprint/internal/auth"
 	"github.com/lexisprint/lexisprint/internal/db"
+	"github.com/lexisprint/lexisprint/internal/srs"
 	sheetsync "github.com/lexisprint/lexisprint/internal/sync"
 )
 
@@ -19,6 +20,7 @@ type authUserPayload struct {
 	AvatarURL string `json:"avatar_url"`
 	SheetURL  string `json:"sheet_url"`
 	SheetTab  string `json:"sheet_tab"`
+	DailyPace string `json:"daily_pace"`
 }
 
 func toAuthUserPayload(u *db.User) *authUserPayload {
@@ -32,6 +34,7 @@ func toAuthUserPayload(u *db.User) *authUserPayload {
 		AvatarURL: u.AvatarURL,
 		SheetURL:  u.SheetURL,
 		SheetTab:  u.SheetTab,
+		DailyPace: srs.NormalizePace(u.DailyPace),
 	}
 }
 
@@ -192,13 +195,15 @@ func (h *apiHandler) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"sheet_url":          user.SheetURL,
 		"sheet_tab":          user.SheetTab,
 		"normalized_csv_url": normalized,
+		"daily_pace":         srs.NormalizePace(user.DailyPace),
 		"last_sync":          lastSync,
 	})
 }
 
 type updateSettingsRequest struct {
-	SheetURL string `json:"sheet_url"`
-	SheetTab string `json:"sheet_tab"`
+	SheetURL  *string `json:"sheet_url"`
+	SheetTab  *string `json:"sheet_tab"`
+	DailyPace *string `json:"daily_pace"`
 }
 
 func (h *apiHandler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -208,27 +213,85 @@ func (h *apiHandler) handleUpdateSettings(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	tab := strings.TrimSpace(req.SheetTab)
-	if tab == "" {
-		tab = "Inbox"
-	}
-	normalized, err := sheetsync.NormalizeSheetURL(req.SheetURL, tab)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_SHEET_URL", err.Error())
+	hasPace := req.DailyPace != nil
+	if hasPace && !srs.IsValidPace(*req.DailyPace) {
+		writeError(w, http.StatusBadRequest, "INVALID_DAILY_PACE", "daily_pace must be one of: low, medium, high")
 		return
 	}
 
-	userID := db.UserIDFromContext(r.Context())
-	updated, err := h.store.UpdateUserSheetSettings(r.Context(), userID, strings.TrimSpace(req.SheetURL), tab)
-	if err != nil {
-		h.logger.Error("update user settings failed", "user_id", userID, "err", err)
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save settings")
+	sheetURLProvided := req.SheetURL != nil
+	if !hasPace && !sheetURLProvided {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "at least one setting (sheet_url or daily_pace) must be provided")
 		return
 	}
+
+	sheetURL := ""
+	if sheetURLProvided {
+		sheetURL = strings.TrimSpace(*req.SheetURL)
+	}
+	// Treat omitted sheet_url or empty sheet_url combined with daily_pace as a pace-only update
+	// so changing pace never wipes sheet_url, sheet_tab, or sync_state.
+	paceOnly := hasPace && (!sheetURLProvided || sheetURL == "")
+
+	var tab string
+	if !paceOnly {
+		if req.SheetTab != nil {
+			tab = strings.TrimSpace(*req.SheetTab)
+		}
+		if tab == "" {
+			tab = "Inbox"
+		}
+		if _, err := sheetsync.NormalizeSheetURL(sheetURL, tab); err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_SHEET_URL", err.Error())
+			return
+		}
+	}
+
+	userID := db.UserIDFromContext(r.Context())
+	var updated *db.User
+	var err error
+
+	if !paceOnly {
+		updated, err = h.store.UpdateUserSheetSettings(r.Context(), userID, sheetURL, tab)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "USER_NOT_FOUND", "user not found")
+			return
+		}
+		if err != nil {
+			h.logger.Error("update user settings failed", "user_id", userID, "err", err)
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save settings")
+			return
+		}
+	}
+
+	if hasPace {
+		if err := h.store.UpdateUserDailyPace(r.Context(), userID, *req.DailyPace); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "USER_NOT_FOUND", "user not found")
+				return
+			}
+			h.logger.Error("update user daily pace failed", "user_id", userID, "err", err)
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save settings")
+			return
+		}
+		updated, err = h.store.GetUserByID(r.Context(), userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "USER_NOT_FOUND", "user not found")
+			return
+		}
+		if err != nil {
+			h.logger.Error("reload user settings failed", "user_id", userID, "err", err)
+			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to save settings")
+			return
+		}
+	}
+
+	normalized, _ := sheetsync.NormalizeSheetURL(updated.SheetURL, updated.SheetTab)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sheet_url":          updated.SheetURL,
 		"sheet_tab":          updated.SheetTab,
 		"normalized_csv_url": normalized,
+		"daily_pace":         srs.NormalizePace(updated.DailyPace),
 	})
 }

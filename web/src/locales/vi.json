@@ -83,6 +83,13 @@
     "leitnerTitle": "Hành trình trí nhớ",
     "sprintSteps": ["Nhận diện", "Điền từ", "Tình huống", "Ghép câu"],
     "estimatedTime": "~3–5 phút",
+    "estimatedTimeDynamic": "~{{minutes}} phút",
+    "pacePill": "Mức: {{label}}",
+    "paceLabels": {
+      "low": "Nhẹ",
+      "medium": "Vừa",
+      "high": "Tăng tốc"
+    },
     "recentActivity": "4 tuần gần nhất"
   },
   "stages": {
@@ -217,6 +224,25 @@
     "savedSuccess": "Đã lưu link Google Sheet và đồng bộ xong!",
     "savedOnlySuccess": "Đã lưu cài đặt Google Sheet.",
     "saveError": "Không thể lưu cài đặt Google Sheet.",
+    "paceTitle": "Kế hoạch học",
+    "paceDesc": "Chọn nhịp độ mỗi sprint hằng ngày. Thay đổi có hiệu lực ngay cho lần học tiếp theo.",
+    "paceGroupAria": "Chọn kế hoạch học mỗi ngày",
+    "paceSaved": "Đã cập nhật kế hoạch học.",
+    "paceError": "Không thể cập nhật kế hoạch học.",
+    "paces": {
+      "low": {
+        "label": "Nhẹ",
+        "detail": "3 mới · 5 ôn · 1 chống quên · ~2–3 phút"
+      },
+      "medium": {
+        "label": "Vừa",
+        "detail": "5 mới · 6 ôn · 2 chống quên · ~4–5 phút"
+      },
+      "high": {
+        "label": "Tăng tốc",
+        "detail": "8 mới · 8 ôn · 2 chống quên · ~6–8 phút"
+      }
+    },
     "guideTitle": "Hướng dẫn thiết lập trong 4 bước",
     "guideSubtitle": "Tự tạo kho từ vựng tiếng Anh B1+–B2 với Gemini & Google Sheets miễn phí.",
     "step1Title": "1. Tải file Template mẫu (.csv)",
