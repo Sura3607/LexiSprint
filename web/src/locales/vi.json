@@ -112,10 +112,17 @@
     "activeDays": "{{count}} ngày đã học",
     "today": "Hôm nay",
     "completed": "Đã hoàn thành Sprint",
+    "frozen": "Đã giữ chuỗi ❄️",
+    "frozenLegend": "Giữ chuỗi",
     "missed": "Chưa học",
     "less": "Nghỉ",
     "more": "Đã học",
     "weekdays": ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+  },
+  "streakFreeze": {
+    "pill": "❄️ {{count}}/{{max}} thẻ giữ chuỗi",
+    "recentNotice": "Đã tự động dùng 1 thẻ giữ chuỗi cho hôm qua",
+    "earnedToday": "+1 thẻ giữ chuỗi ❄️"
   },
   "wordBank": {
     "ariaLabel": "Kho từ",

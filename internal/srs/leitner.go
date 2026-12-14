@@ -96,56 +96,5 @@ func CalculateScore(in ScoreInput) ScoreResult {
 // CalculateStreak computes the updated current and longest daily streaks
 // given sorted or unsorted distinct completed local dates (YYYY-MM-DD) and today's local date.
 func CalculateStreak(completedDates []string, today string) (current int, longest int) {
-	if len(completedDates) == 0 {
-		return 0, 0
-	}
-	dateSet := make(map[string]struct{}, len(completedDates))
-	for _, d := range completedDates {
-		dateSet[d] = struct{}{}
-	}
-
-	todayTime, err := time.Parse("2006-01-02", today)
-	if err != nil {
-		return 0, 0
-	}
-
-	// Current streak: count backwards from today (or yesterday if today not yet done).
-	cursor := todayTime
-	if _, ok := dateSet[today]; !ok {
-		cursor = todayTime.AddDate(0, 0, -1)
-	}
-	for {
-		key := cursor.Format("2006-01-02")
-		if _, ok := dateSet[key]; !ok {
-			break
-		}
-		current++
-		cursor = cursor.AddDate(0, 0, -1)
-	}
-
-	// Longest streak across all completed dates.
-	for d := range dateSet {
-		t, err := time.Parse("2006-01-02", d)
-		if err != nil {
-			continue
-		}
-		prev := t.AddDate(0, 0, -1).Format("2006-01-02")
-		if _, hasPrev := dateSet[prev]; hasPrev {
-			continue // Only start counting from streak start dates
-		}
-		run := 0
-		cur := t
-		for {
-			if _, ok := dateSet[cur.Format("2006-01-02")]; !ok {
-				break
-			}
-			run++
-			cur = cur.AddDate(0, 0, 1)
-		}
-		if run > longest {
-			longest = run
-		}
-	}
-
-	return current, longest
+	return CalculateStreakWithFreezes(completedDates, nil, today)
 }

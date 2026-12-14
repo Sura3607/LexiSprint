@@ -83,6 +83,62 @@ func (h *apiHandler) nowLocal() time.Time {
 	return h.now().In(h.loc)
 }
 
+func (h *apiHandler) settleUserStreakFreezes(ctx context.Context, nowLocal time.Time) (*db.User, error) {
+	return SettleUserStreakFreezes(ctx, h.store, nowLocal)
+}
+
+// SettleUserStreakFreezes atomically loads the active user, completed dates, and frozen dates
+// inside a single SQLite transaction, runs srs.SettleStreakFreezes at nowLocal, and persists any changes.
+func SettleUserStreakFreezes(ctx context.Context, store *db.Store, nowLocal time.Time) (*db.User, error) {
+	if store == nil {
+		return nil, nil
+	}
+	userID := db.UserIDFromContext(ctx)
+	return store.SettleStreakFreezesTx(ctx, userID, func(snap db.StreakSettlementSnapshot) db.StreakSettlementPlan {
+		res := srs.SettleStreakFreezes(srs.FreezeSettlementInput{
+			CompletedDates:  snap.CompletedDates,
+			FrozenDates:     snap.FrozenDates,
+			NowLocal:        nowLocal,
+			LastSettledDate: snap.User.LastStreakSettledDate,
+			Freezes:         snap.User.StreakFreezes,
+			LastMilestone:   snap.User.LastFreezeMilestone,
+		})
+		return db.StreakSettlementPlan{
+			NewlyFrozenDates: res.NewlyFrozenDates,
+			Freezes:          res.Freezes,
+			LastMilestone:    res.LastMilestone,
+			SettledThrough:   res.SettledThrough,
+			Changed:          res.StreakBroken,
+		}
+	})
+}
+
+// SettleAllUsersStreakFreezes runs streak freeze settlement for every user in the given timezone.
+func SettleAllUsersStreakFreezes(ctx context.Context, store *db.Store, timezone string, now time.Time, logger *slog.Logger) error {
+	if store == nil {
+		return nil
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	loc := loadLocation(timezone, logger)
+	nowLocal := now.In(loc)
+	userIDs, err := store.ListAllUserIDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, uid := range userIDs {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		userCtx := db.WithUserID(ctx, uid)
+		if _, err := SettleUserStreakFreezes(userCtx, store, nowLocal); err != nil {
+			logger.Error("streak freeze settlement failed", "user_id", uid, "err", err)
+		}
+	}
+	return nil
+}
+
 func (h *apiHandler) loadUserPace(ctx context.Context) (string, error) {
 	user, err := h.store.GetUserByID(ctx, db.UserIDFromContext(ctx))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -130,7 +186,16 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	todayLocal := h.nowLocal().Format("2006-01-02")
+	nowLocal := h.nowLocal()
+	todayLocal := nowLocal.Format("2006-01-02")
+
+	user, err := h.settleUserStreakFreezes(r.Context(), nowLocal)
+	if err != nil {
+		h.logger.Error("settle streak freezes failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to settle streak freezes")
+		return
+	}
+
 	summary, err := h.store.GetStatsSummary(r.Context(), todayLocal)
 	if err != nil {
 		h.logger.Error("get stats summary failed", "err", err)
@@ -138,12 +203,7 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	pace, err := h.loadUserPace(r.Context())
-	if err != nil {
-		h.logger.Error("load user pace for stats failed", "err", err)
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load user pace")
-		return
-	}
+	pace := srs.NormalizePace(user.DailyPace)
 	allWords, err := h.store.ListAllWordsWithSRS(r.Context())
 	if err != nil {
 		h.logger.Error("list words for stats sprint plan failed", "err", err)
@@ -175,7 +235,7 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	currentStreak, longestStreak := srs.CalculateStreak(summary.CompletedDates, todayLocal)
+	currentStreak, longestStreak := srs.CalculateStreakWithFreezes(summary.CompletedDates, summary.FrozenDates, todayLocal)
 
 	boxDist := map[string]int{
 		"0": summary.BoxDistribution[0],
@@ -202,17 +262,34 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 	if completedDates == nil {
 		completedDates = []string{}
 	}
+	frozenDates := summary.FrozenDates
+	if frozenDates == nil {
+		frozenDates = []string{}
+	}
+
+	yesterdayLocal := nowLocal.AddDate(0, 0, -1).Format("2006-01-02")
+	recentFreezeDate := ""
+	for _, d := range frozenDates {
+		if d == yesterdayLocal {
+			recentFreezeDate = yesterdayLocal
+			break
+		}
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"local_date":       todayLocal,
-		"current_streak":   currentStreak,
-		"longest_streak":   longestStreak,
-		"completed_today":  summary.CompletedToday,
-		"completed_dates":  completedDates,
-		"due_counts":       summary.DueCounts,
-		"sprint_plan":      sprintPlan,
-		"box_distribution": boxDist,
-		"last_sync":        lastSync,
+		"local_date":         todayLocal,
+		"current_streak":     currentStreak,
+		"longest_streak":     longestStreak,
+		"completed_today":    summary.CompletedToday,
+		"completed_dates":    completedDates,
+		"frozen_dates":       frozenDates,
+		"streak_freezes":     user.StreakFreezes,
+		"max_streak_freezes": srs.MaxStreakFreezes,
+		"recent_freeze_date": recentFreezeDate,
+		"due_counts":         summary.DueCounts,
+		"sprint_plan":        sprintPlan,
+		"box_distribution":   boxDist,
+		"last_sync":          lastSync,
 	})
 }
 
@@ -263,7 +340,13 @@ func (h *apiHandler) handleSessionStart(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	todayLocal := h.nowLocal().Format("2006-01-02")
+	nowLocal := h.nowLocal()
+	todayLocal := nowLocal.Format("2006-01-02")
+	if _, err := h.settleUserStreakFreezes(r.Context(), nowLocal); err != nil {
+		h.logger.Error("settle streak freezes failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to settle streak freezes")
+		return
+	}
 
 	if resume {
 		active, err := h.store.GetActiveSession(r.Context(), todayLocal)
@@ -541,15 +624,28 @@ func (h *apiHandler) handleSessionComplete(w http.ResponseWriter, r *http.Reques
 		})
 	}
 
+	nowLocal := h.nowLocal()
+	user, err := h.settleUserStreakFreezes(r.Context(), nowLocal)
+	if err != nil {
+		h.logger.Error("settle streak freezes failed", "session_id", sessionID, "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to settle streak freezes")
+		return
+	}
+
 	priorDates, err := h.store.ListCompletedDates(r.Context())
 	if err != nil {
 		h.logger.Error("list completed dates failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load completion history")
 		return
 	}
+	frozenDates, err := h.store.ListFrozenDates(r.Context())
+	if err != nil {
+		h.logger.Error("list frozen dates failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load freeze history")
+		return
+	}
 
-	nowLocal := h.nowLocal()
-	res := srs.FinalizeSession(poolWords, attemptLogs, priorDates, req.DurationSeconds, nowLocal)
+	res := srs.FinalizeSessionWithFreezes(poolWords, attemptLogs, priorDates, frozenDates, req.DurationSeconds, nowLocal)
 
 	srsUpdates := make([]db.SRSState, 0, len(res.WordUpdates))
 	for _, u := range res.WordUpdates {
@@ -570,7 +666,27 @@ func (h *apiHandler) handleSessionComplete(w http.ResponseWriter, r *http.Reques
 		DurationSeconds: req.DurationSeconds,
 	}
 
-	err = h.store.CompleteSessionTx(r.Context(), sessionID, completion, srsUpdates, nowLocal.Format("2006-01-02"))
+	newFreezes, newLastMilestone, freezeEarnedToday := srs.EvaluateFreezeMilestone(
+		res.CurrentStreak,
+		user.StreakFreezes,
+		user.LastFreezeMilestone,
+	)
+	var freezeUpdate *db.FreezeStateUpdate
+	if newFreezes != user.StreakFreezes || newLastMilestone != user.LastFreezeMilestone {
+		freezeUpdate = &db.FreezeStateUpdate{
+			Freezes:       newFreezes,
+			LastMilestone: newLastMilestone,
+		}
+	}
+
+	err = h.store.CompleteSessionWithFreezeTx(
+		r.Context(),
+		sessionID,
+		completion,
+		srsUpdates,
+		nowLocal.Format("2006-01-02"),
+		freezeUpdate,
+	)
 	if errors.Is(err, db.ErrSessionAlreadyCompleted) {
 		writeError(w, http.StatusConflict, "SESSION_ALREADY_COMPLETED", "session is already completed")
 		return
@@ -586,15 +702,18 @@ func (h *apiHandler) handleSessionComplete(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id":       sessionID,
-		"score":            res.Score,
-		"accuracy_percent": res.AccuracyPercent,
-		"correct_count":    res.CorrectCount,
-		"mistake_count":    res.MistakeCount,
-		"duration_seconds": req.DurationSeconds,
-		"current_streak":   res.CurrentStreak,
-		"longest_streak":   res.LongestStreak,
-		"word_updates":     res.WordUpdates,
+		"session_id":          sessionID,
+		"score":               res.Score,
+		"accuracy_percent":    res.AccuracyPercent,
+		"correct_count":       res.CorrectCount,
+		"mistake_count":       res.MistakeCount,
+		"duration_seconds":    req.DurationSeconds,
+		"current_streak":      res.CurrentStreak,
+		"longest_streak":      res.LongestStreak,
+		"streak_freezes":      newFreezes,
+		"max_streak_freezes":  srs.MaxStreakFreezes,
+		"freeze_earned_today": freezeEarnedToday,
+		"word_updates":        res.WordUpdates,
 	})
 }
 

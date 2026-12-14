@@ -36,7 +36,14 @@ type FinalizeResult struct {
 // FinalizeSession settles sprint scoring, Leitner SRS transitions, and daily streaks.
 // Only pool words with at least one graded attempt (Rounds 1-4) are evaluated so early
 // completions never promote unattempted words.
-func FinalizeSession(poolWords []WordItem, logs []AttemptLog, priorCompletedDates []string, durationSeconds int, today time.Time) FinalizeResult {
+func FinalizeSession(poolWords []WordItem, logs []AttemptLog, priorCompletedDates []string,
+	durationSeconds int, today time.Time) FinalizeResult {
+	return FinalizeSessionWithFreezes(poolWords, logs, priorCompletedDates, nil, durationSeconds, today)
+}
+
+// FinalizeSessionWithFreezes is FinalizeSession aware of frozen (bridged) dates when computing streaks.
+func FinalizeSessionWithFreezes(poolWords []WordItem, logs []AttemptLog, priorCompletedDates, frozenDates []string,
+	durationSeconds int, today time.Time) FinalizeResult {
 	res := FinalizeResult{
 		WordUpdates: make([]WordUpdate, 0),
 	}
@@ -103,6 +110,6 @@ func FinalizeSession(poolWords []WordItem, logs []AttemptLog, priorCompletedDate
 	copy(completedDates, priorCompletedDates)
 	completedDates[len(priorCompletedDates)] = todayStr
 
-	res.CurrentStreak, res.LongestStreak = CalculateStreak(completedDates, todayStr)
+	res.CurrentStreak, res.LongestStreak = CalculateStreakWithFreezes(completedDates, frozenDates, todayStr)
 	return res
 }

@@ -122,6 +122,31 @@ describe('SummaryView & SprintScreen Round 3–4, Mistake Review, and Completion
     expect(onGoHome).toHaveBeenCalledTimes(1);
   });
 
+  it('SummaryView omits freeze-earned badge when absent/false and renders "+1 thẻ giữ chuỗi ❄️" when freeze_earned_today is true', () => {
+    const { rerender } = render(
+      <SummaryView summary={sampleSummary} onGoHome={vi.fn()} />
+    );
+
+    expect(screen.queryByTestId('summary-freeze-earned')).not.toBeInTheDocument();
+    expect(screen.queryByText(/\+1 thẻ giữ chuỗi/)).not.toBeInTheDocument();
+
+    rerender(
+      <SummaryView
+        summary={{
+          ...sampleSummary,
+          streak_freezes: 1,
+          max_streak_freezes: 2,
+          freeze_earned_today: true,
+        }}
+        onGoHome={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('summary-freeze-earned')).toHaveTextContent(
+      '+1 thẻ giữ chuỗi ❄️'
+    );
+  });
+
   it('buildInitialSteps appends Round 3 scenarios and Round 4 word_tiles and skips answered logs on resume', () => {
     const resumed = makeFullSession({
       answered_logs: [

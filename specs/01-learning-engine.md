@@ -123,13 +123,27 @@ Users can configure their daily sprint pace (`low`, `medium`, `high`; default `m
   - Time bonus: `+20 pts` if sprint completed in ≤ 5 minutes (300s) with ≥ 80% accuracy; `+10 pts` if ≤ 7 minutes.
 - Store `total_questions`, `correct_count`, `mistake_count`, `duration_seconds`, and `score` per session.
 
-### 4.2 Daily Streak
+### 4.2 Daily Streak & Automatic Streak Freeze (`giữ chuỗi`)
 - Computed using the configured local timezone (`APP_TIMEZONE`, default `Asia/Ho_Chi_Minh`).
 - Completing at least **1 sprint** on a calendar day marks that day as completed.
-- If yesterday was completed → `current_streak += 1`.
-- If today is already completed → `current_streak` stays unchanged (additional sprints still count toward total sprints/XP).
-- If neither today nor yesterday was completed → `current_streak` resets to `1` upon completing today's sprint.
-- Track both `current_streak` and `longest_streak`.
+- **Streak counting (`CalculateStreakWithFreezes`):**
+  - Completed days contribute `+1` to `current_streak` and `longest_streak`.
+  - Frozen-only days (recorded in `streak_freeze_days` and not completed) contribute `+0` to the streak count but bridge the chain so consecutive completed days remain connected.
+  - `current_streak` walks backward from today (or yesterday when today is neither completed nor frozen) while each day is either completed or frozen, counting completed days.
+  - If today is already completed → `current_streak` stays unchanged (additional sprints still count toward total sprints/XP).
+  - If neither today nor yesterday is completed or frozen → `current_streak` resets to `1` upon completing today's sprint.
+  - Track both `current_streak` and `longest_streak`.
+- **Automatic Streak Freeze Rules:**
+  - **Starting balance & cap:** Users start with `0` freezes (no starter freeze). Maximum balance is `2` (`MaxStreakFreezes = 2`).
+  - **Earning freezes (`EvaluateFreezeMilestone`):** Every time `current_streak` reaches a new multiple of `7` (`7`, `14`, `21`, …) upon completing a sprint, `+1` freeze is awarded if `streak_freezes < 2`. Each milestone (`last_freeze_milestone`) is recorded and awarded at most once per streak run (if already at the cap of `2`, the milestone is still recorded without exceeding `2`). When a streak breaks, `last_freeze_milestone` resets to `0`.
+  - **Automatic consumption & settlement (`SettleStreakFreezes`):**
+    - No manual toggle — freezes are consumed automatically.
+    - Settlement cutoff is `04:00` local time (`FreezeSettlementHour = 4`): at or after `04:00`, days are settled through yesterday; before `04:00`, days are settled through the day before yesterday.
+    - Settlement is idempotent using `last_streak_settled_date` (no-op if `settledThrough <= last_streak_settled_date`) and runs both lazily on `GET /api/stats/summary`, `POST /api/session/start`, and `POST /api/session/{id}/complete`, and periodically every 30 minutes via a background loop.
+    - Walking day-by-day after `max(last_streak_settled_date, first_completed_date)` through `settledThrough`:
+      - Completed or already-frozen days keep the chain active.
+      - Each missed day while the chain is active and `streak_freezes > 0` consumes `1` freeze sequentially and records that date in `streak_freeze_days`.
+      - When `streak_freezes == 0` and another day is missed while the chain is active, the streak breaks (`current_streak` becomes `0`, `last_freeze_milestone` resets to `0`, and `streak_freezes` stays `0`).
 
 ## 5. Audio / Pronunciation (Web Speech API)
 - Use `window.speechSynthesis` with preferred English voices (`en-US` or `en-GB`, preferring enhanced/natural voices on iOS/macOS/Chrome).

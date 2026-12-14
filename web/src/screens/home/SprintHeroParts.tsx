@@ -13,6 +13,10 @@ import {
   SettingsIcon,
 } from '../../components/Icons';
 import { MasteryChart } from '../../components/MasteryChart';
+import {
+  RecentFreezeNotice,
+  StreakFreezePill,
+} from '../../components/StreakFreezeBadges';
 import { StreakHeatmap } from '../../components/StreakHeatmap';
 
 export interface HomeViewModel {
@@ -26,6 +30,10 @@ export interface HomeViewModel {
   currentStreak: number;
   longestStreak: number;
   completedToday: boolean;
+  streakFreezes?: number;
+  maxStreakFreezes?: number;
+  frozenDates?: string[];
+  recentFreezeDate?: string;
   hasInsufficientWords: boolean;
   canStart: boolean;
   strokeDashoffset: number;
@@ -355,6 +363,13 @@ export function StreakSummaryCard({
         </span>
       </div>
 
+      <StreakFreezePill
+        count={vm.streakFreezes}
+        max={vm.maxStreakFreezes}
+      />
+
+      <RecentFreezeNotice recentFreezeDate={vm.recentFreezeDate} />
+
       {showHeatmap && (
         <div className="flex flex-col gap-2.5 border-t border-white/75 pt-3.5">
           <span className="text-xs font-semibold text-[#475569]">
@@ -362,6 +377,7 @@ export function StreakSummaryCard({
           </span>
           <StreakHeatmap
             completedDates={vm.stats?.completed_dates}
+            frozenDates={vm.frozenDates}
             localDate={vm.stats?.local_date}
             weeks={4}
           />

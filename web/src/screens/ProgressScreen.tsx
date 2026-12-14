@@ -7,6 +7,10 @@ import { cn } from '../lib/cn';
 import { SPRING_SNAPPY } from '../lib/motion';
 import { GlassCard } from '../components/GlassCard';
 import { MasteryChart } from '../components/MasteryChart';
+import {
+  RecentFreezeNotice,
+  StreakFreezePill,
+} from '../components/StreakFreezeBadges';
 import { StreakHeatmap } from '../components/StreakHeatmap';
 import {
   ChartIcon,
@@ -110,6 +114,11 @@ export function ProgressScreen({
               {t('common.days')}
             </span>
           </div>
+          <StreakFreezePill
+            count={stats?.streak_freezes}
+            max={stats?.max_streak_freezes}
+            testId="progress-freeze-pill"
+          />
         </GlassCard>
 
         <GlassCard variant="secondary" className="flex flex-col gap-3 p-6">
@@ -129,6 +138,11 @@ export function ProgressScreen({
           </div>
         </GlassCard>
       </div>
+
+      <RecentFreezeNotice
+        recentFreezeDate={stats?.recent_freeze_date}
+        className="mat-ios-glass rounded-[20px] px-4 py-3"
+      />
 
       <div
         data-testid="progress-charts-grid"
@@ -159,6 +173,7 @@ export function ProgressScreen({
           <h2 className="text-base font-bold text-[#0F172A]">{t('heatmap.title')}</h2>
           <StreakHeatmap
             completedDates={stats?.completed_dates}
+            frozenDates={stats?.frozen_dates}
             localDate={stats?.local_date}
           />
         </GlassCard>

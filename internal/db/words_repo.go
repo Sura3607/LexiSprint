@@ -296,6 +296,7 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 	summary := StatsSummary{
 		BoxDistribution: map[int]int{0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
 		CompletedDates:  make([]string, 0),
+		FrozenDates:     make([]string, 0),
 	}
 
 	if err := s.db.QueryRowContext(ctx, `
@@ -351,6 +352,12 @@ func (s *Store) GetStatsSummary(ctx context.Context, todayLocal string) (StatsSu
 		return StatsSummary{}, err
 	}
 	summary.CompletedDates = dates
+
+	frozenDates, err := s.ListFrozenDates(ctx)
+	if err != nil {
+		return StatsSummary{}, err
+	}
+	summary.FrozenDates = frozenDates
 
 	lastSync, err := s.GetLastSyncRun(ctx)
 	if err != nil {

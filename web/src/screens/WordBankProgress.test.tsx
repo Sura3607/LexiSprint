@@ -500,4 +500,42 @@ describe('ProgressScreen', () => {
     expect(mobileCharts.className).toContain('flex-col');
     expect(mobileCharts.className).not.toContain('grid-cols-2');
   });
+
+  it('omits freeze pill and notice when absent, and renders freeze pill, recent notice, and frozen heatmap cells when present', () => {
+    const { rerender } = render(
+      <ProgressScreen
+        stats={sampleStats}
+        loading={false}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByTestId('progress-freeze-pill')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('recent-freeze-notice')).not.toBeInTheDocument();
+
+    rerender(
+      <ProgressScreen
+        stats={{
+          ...sampleStats,
+          streak_freezes: 2,
+          max_streak_freezes: 2,
+          frozen_dates: ['2026-12-09'],
+          recent_freeze_date: '2026-12-09',
+          completed_dates: ['2026-12-08', '2026-12-10'],
+        }}
+        loading={false}
+        onTriggerSync={vi.fn()}
+      />
+    );
+
+    expect(screen.getByTestId('progress-freeze-pill')).toHaveTextContent(
+      '❄️ 2/2 thẻ giữ chuỗi'
+    );
+    expect(screen.getByTestId('recent-freeze-notice')).toHaveTextContent(
+      'Đã tự động dùng 1 thẻ giữ chuỗi cho hôm qua'
+    );
+    expect(
+      screen.getByRole('button', { name: '2026-12-09 — Đã giữ chuỗi ❄️' })
+    ).toBeInTheDocument();
+  });
 });

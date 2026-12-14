@@ -135,9 +135,19 @@ export function SummaryView({ summary, onGoHome }: SummaryViewProps) {
               </p>
             </div>
           </div>
-          <span className="rounded-full border border-white/85 bg-white/75 px-3 py-1 text-xs font-semibold text-[#475569] tabular-nums">
-            {t('common.recordDays', { count: summary.longest_streak })}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {summary.freeze_earned_today ? (
+              <span
+                data-testid="summary-freeze-earned"
+                className="rounded-full border border-cyan-200/90 bg-gradient-to-r from-[#E0F2FE]/95 to-[#BAE6FD]/90 px-3 py-1 text-xs font-semibold text-[#0369A1] shadow-[0_2px_8px_-4px_rgba(56,189,248,0.45)]"
+              >
+                {t('streakFreeze.earnedToday')}
+              </span>
+            ) : null}
+            <span className="rounded-full border border-white/85 bg-white/75 px-3 py-1 text-xs font-semibold text-[#475569] tabular-nums">
+              {t('common.recordDays', { count: summary.longest_streak })}
+            </span>
+          </div>
         </GlassCard>
       </motion.div>
 
