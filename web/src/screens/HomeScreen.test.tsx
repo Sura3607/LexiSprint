@@ -392,4 +392,62 @@ describe('HomeScreen & NavChrome', () => {
     );
     expect(screen.queryByTestId('recent-freeze-notice')).not.toBeInTheDocument();
   });
+
+  it.each(['desktop', 'tablet', 'mobile'] as const)(
+    'uses sprint_plan counts, dynamic time, ring ratio, and tappable pace pill on %s (never showing 108 new words on Day 1)',
+    (mode) => {
+      const onOpenSettings = vi.fn();
+      const day1LowStats: StatsSummary = {
+        ...sampleStats,
+        due_counts: {
+          new: 108,
+          unmastered: 0,
+          retention_check: 0,
+          total_words: 108,
+        },
+        sprint_plan: {
+          pace: 'low',
+          new_limit: 3,
+          review_limit: 5,
+          retention_limit: 1,
+          planned_new: 3,
+          planned_unmastered: 0,
+          planned_retention: 0,
+          planned_total: 3,
+          estimated_minutes: '2–3',
+        },
+      };
+
+      const { container } = render(
+        <HomeScreen
+          stats={day1LowStats}
+          loading={false}
+          onStartSprint={vi.fn()}
+          onTriggerSync={vi.fn()}
+          onOpenSettings={onOpenSettings}
+          deviceMode={mode}
+        />
+      );
+
+      expect(screen.getByText('3 từ')).toBeInTheDocument();
+      expect(screen.queryByText('108 từ')).not.toBeInTheDocument();
+      expect(screen.queryByText('108 mới')).not.toBeInTheDocument();
+      expect(screen.getByText('3 mới')).toBeInTheDocument();
+      expect(screen.getByText('0 ôn')).toBeInTheDocument();
+      expect(screen.getByText('0 chống quên')).toBeInTheDocument();
+      expect(screen.getByText('~2–3 phút')).toBeInTheDocument();
+
+      const pacePill = screen.getByRole('button', { name: /Mức:\s*Nhẹ/i });
+      expect(pacePill).toBeInTheDocument();
+      fireEvent.click(pacePill);
+      expect(onOpenSettings).toHaveBeenCalledTimes(1);
+
+      // Ring ratio = planned_total / (new_limit + review_limit + retention_limit) = 3 / 9 = 1/3
+      const expectedCircumference = 2 * Math.PI * 54;
+      const expectedOffset = expectedCircumference * (1 - 3 / 9);
+      const progressCircle = container.querySelector('circle[stroke-dashoffset]');
+      const actualOffset = Number(progressCircle?.getAttribute('stroke-dashoffset'));
+      expect(actualOffset).toBeCloseTo(expectedOffset, 2);
+    }
+  );
 });

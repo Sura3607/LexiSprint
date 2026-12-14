@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	mathrand "math/rand"
 	"net/http"
 	"strconv"
 	"strings"
@@ -138,6 +139,17 @@ func SettleAllUsersStreakFreezes(ctx context.Context, store *db.Store, timezone 
 	return nil
 }
 
+func (h *apiHandler) loadUserPace(ctx context.Context) (string, error) {
+	user, err := h.store.GetUserByID(ctx, db.UserIDFromContext(ctx))
+	if errors.Is(err, sql.ErrNoRows) {
+		return srs.PaceMedium, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return srs.NormalizePace(user.DailyPace), nil
+}
+
 func (h *apiHandler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
@@ -154,6 +166,18 @@ type lastSyncPayload struct {
 	RowsUpdated  int    `json:"rows_updated"`
 	RowsSkipped  int    `json:"rows_skipped"`
 	ErrorMessage string `json:"error_message"`
+}
+
+type sprintPlanPayload struct {
+	Pace              string `json:"pace"`
+	NewLimit          int    `json:"new_limit"`
+	ReviewLimit       int    `json:"review_limit"`
+	RetentionLimit    int    `json:"retention_limit"`
+	PlannedNew        int    `json:"planned_new"`
+	PlannedUnmastered int    `json:"planned_unmastered"`
+	PlannedRetention  int    `json:"planned_retention"`
+	PlannedTotal      int    `json:"planned_total"`
+	EstimatedMinutes  string `json:"estimated_minutes"`
 }
 
 func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) {
@@ -176,6 +200,38 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		h.logger.Error("get stats summary failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load summary stats")
+		return
+	}
+
+	pace := srs.NormalizePace(user.DailyPace)
+	allWords, err := h.store.ListAllWordsWithSRS(r.Context())
+	if err != nil {
+		h.logger.Error("list words for stats sprint plan failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load vocabulary words")
+		return
+	}
+	items := make([]srs.WordItem, 0, len(allWords))
+	for _, wItem := range allWords {
+		items = append(items, toSRSWordItem(wItem))
+	}
+
+	cfg := srs.PoolConfigForPace(pace)
+	sprintPlan := sprintPlanPayload{
+		Pace:             cfg.Pace,
+		NewLimit:         cfg.MaxNew,
+		ReviewLimit:      cfg.MaxReview,
+		RetentionLimit:   cfg.MaxRetention,
+		EstimatedMinutes: cfg.EstimatedMinutes,
+	}
+	sel, err := srs.SelectPoolWithConfig(items, todayLocal, cfg, mathrand.New(mathrand.NewSource(1)))
+	if err == nil {
+		sprintPlan.PlannedNew = len(sel.NewWords)
+		sprintPlan.PlannedUnmastered = len(sel.UnmasteredWords)
+		sprintPlan.PlannedRetention = len(sel.RetentionWords)
+		sprintPlan.PlannedTotal = sprintPlan.PlannedNew + sprintPlan.PlannedUnmastered + sprintPlan.PlannedRetention
+	} else if !errors.Is(err, srs.ErrInsufficientWords) {
+		h.logger.Error("select pool for stats sprint plan failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to compute sprint plan")
 		return
 	}
 
@@ -231,6 +287,7 @@ func (h *apiHandler) handleStatsSummary(w http.ResponseWriter, r *http.Request) 
 		"max_streak_freezes": srs.MaxStreakFreezes,
 		"recent_freeze_date": recentFreezeDate,
 		"due_counts":         summary.DueCounts,
+		"sprint_plan":        sprintPlan,
 		"box_distribution":   boxDist,
 		"last_sync":          lastSync,
 	})
@@ -347,7 +404,14 @@ func (h *apiHandler) handleSessionStart(w http.ResponseWriter, r *http.Request) 
 		items = append(items, toSRSWordItem(wItem))
 	}
 
-	payload, err := srs.BuildSessionPayload(items, todayLocal, nil)
+	pace, err := h.loadUserPace(r.Context())
+	if err != nil {
+		h.logger.Error("load user pace for session failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "failed to load user pace")
+		return
+	}
+
+	payload, err := srs.GenerateSessionWithConfig(items, todayLocal, srs.PoolConfigForPace(pace), nil)
 	if errors.Is(err, srs.ErrInsufficientWords) {
 		writeError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_WORDS", err.Error())
 		return

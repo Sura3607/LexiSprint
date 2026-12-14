@@ -11,7 +11,7 @@
 
 ## 2. Database Tables
 
-Canonical migration lives in `internal/db/migrations/001_initial.sql`.
+Canonical schema and additive migrations live under `internal/db/migrations/` (`001_initial.sql`, `002_sync_optimization.sql`, `003_multi_user_google_auth.sql`, `004_daily_sprint_pace.sql`).
 
 ### 2.1 `words`
 Stores vocabulary items synced from Google Sheets (1-way).
@@ -120,21 +120,22 @@ Singleton checkpoint table (`id = 1`, added in `002_sync_optimization.sql`) used
 | `last_full_sync_at` | `DATETIME NOT NULL DEFAULT ''` | RFC3339 UTC timestamp of the last full sync (triggers weekly full sync) |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
-### 2.8 `users` (Streak Freeze Columns)
-User accounts (introduced in `003_multi_user_google_auth.sql`; streak freeze columns added additively in `005_streak_freeze.sql`).
+### 2.8 `users`
+Multi-user account & preferences table (added in `003_multi_user_google_auth.sql`, extended in `004_daily_sprint_pace.sql` and `005_streak_freeze.sql`). Local/single-user mode uses the seeded row `id = 1` (`google_sub = 'local'`).
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Internal user ID (`1` for local user) |
-| `google_sub` | `TEXT NOT NULL UNIQUE` | Google subject ID (or `'local'`) |
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | Internal user ID (`1` for default local user) |
+| `google_sub` | `TEXT NOT NULL UNIQUE` | Google OAuth `sub` or `'local'` |
 | `email` | `TEXT NOT NULL DEFAULT ''` | User email |
 | `name` | `TEXT NOT NULL DEFAULT ''` | Display name |
-| `avatar_url` | `TEXT NOT NULL DEFAULT ''` | Profile avatar URL |
-| `sheet_url` | `TEXT NOT NULL DEFAULT ''` | Per-user Google Sheet URL |
-| `sheet_tab` | `TEXT NOT NULL DEFAULT 'Inbox'` | Per-user Sheet tab name |
-| `streak_freezes` | `INTEGER NOT NULL DEFAULT 0` | Current automatic streak freeze balance (`0..2`, added in `005`) |
-| `last_freeze_milestone` | `INTEGER NOT NULL DEFAULT 0` | Highest 7-day streak milestone awarded in current streak run (added in `005`) |
-| `last_streak_settled_date` | `TEXT NOT NULL DEFAULT ''` | Latest local `YYYY-MM-DD` evaluated by freeze settlement (added in `005`) |
+| `avatar_url` | `TEXT NOT NULL DEFAULT ''` | Profile image URL |
+| `sheet_url` | `TEXT NOT NULL DEFAULT ''` | User-configured Google Sheet URL |
+| `sheet_tab` | `TEXT NOT NULL DEFAULT 'Inbox'` | Target Sheet tab name |
+| `daily_pace` | `TEXT NOT NULL DEFAULT 'medium'` | Daily sprint pace preset: `'low'`, `'medium'`, or `'high'` (added in `004_daily_sprint_pace.sql`) |
+| `streak_freezes` | `INTEGER NOT NULL DEFAULT 0` | Current automatic streak freeze balance (`0..2`, added in `005_streak_freeze.sql`) |
+| `last_freeze_milestone` | `INTEGER NOT NULL DEFAULT 0` | Highest 7-day streak milestone awarded in current streak run (added in `005_streak_freeze.sql`) |
+| `last_streak_settled_date` | `TEXT NOT NULL DEFAULT ''` | Latest local `YYYY-MM-DD` evaluated by freeze settlement (added in `005_streak_freeze.sql`) |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | `updated_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 
@@ -147,7 +148,6 @@ Per-user local dates protected by an automatic streak freeze (added in `005_stre
 | `local_date` | `TEXT NOT NULL` | Local `YYYY-MM-DD` (`APP_TIMEZONE`) covered by a freeze |
 | `created_at` | `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP` | |
 | **PK** | `(user_id, local_date)` | Prevents duplicate freeze records for the same day |
-
 ---
 
 ## 3. Google Sheets 1-Way Sync Contract

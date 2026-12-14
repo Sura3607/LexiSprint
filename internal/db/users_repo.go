@@ -2,10 +2,30 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 )
+
+const userSelectColumns = `
+	id, google_sub, email, name, avatar_url, sheet_url, sheet_tab, daily_pace,
+	streak_freezes, last_freeze_milestone, last_streak_settled_date,
+	created_at, updated_at`
+
+func scanUser(sc rowScanner) (*User, error) {
+	var u User
+	err := sc.Scan(
+		&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
+		&u.SheetURL, &u.SheetTab, &u.DailyPace,
+		&u.StreakFreezes, &u.LastFreezeMilestone, &u.LastStreakSettledDate,
+		&u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
 
 // DefaultLocalUserID is the seeded local user used when Google OAuth is disabled.
 const DefaultLocalUserID int64 = 1
@@ -57,25 +77,6 @@ func (s *Store) UpsertGoogleUser(ctx context.Context, sub, email, name, avatarUR
 	return s.GetUserByGoogleSub(ctx, sub)
 }
 
-const userSelectColumns = `
-	id, google_sub, email, name, avatar_url, sheet_url, sheet_tab,
-	streak_freezes, last_freeze_milestone, last_streak_settled_date,
-	created_at, updated_at`
-
-func scanUser(sc rowScanner) (*User, error) {
-	var u User
-	err := sc.Scan(
-		&u.ID, &u.GoogleSub, &u.Email, &u.Name, &u.AvatarURL,
-		&u.SheetURL, &u.SheetTab,
-		&u.StreakFreezes, &u.LastFreezeMilestone, &u.LastStreakSettledDate,
-		&u.CreatedAt, &u.UpdatedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &u, nil
-}
-
 // GetUserByID returns a user by primary key, or sql.ErrNoRows if missing.
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
@@ -94,6 +95,24 @@ func (s *Store) GetUserByGoogleSub(ctx context.Context, sub string) (*User, erro
 		WHERE google_sub = ?`, strings.TrimSpace(sub),
 	)
 	return scanUser(row)
+}
+
+// UpdateUserDailyPace persists the user's daily_pace preference without modifying sheet settings or sync_state.
+func (s *Store) UpdateUserDailyPace(ctx context.Context, userID int64, pace string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE users
+		SET daily_pace = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`,
+		pace, userID,
+	)
+	if err != nil {
+		return fmt.Errorf("db: update user daily pace: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err == nil && rows == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // UpdateUserSheetSettings updates a user's Google Sheet URL and tab name, and resets
@@ -139,8 +158,8 @@ func (s *Store) UpdateUserSheetSettings(ctx context.Context, userID int64, sheet
 
 // ListUsersWithSheetURL returns all users who have configured a non-empty sheet_url.
 func (s *Store) ListUsersWithSheetURL(ctx context.Context) ([]User, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+userSelectColumns+`
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+userSelectColumns+`
 		FROM users
 		WHERE TRIM(sheet_url) <> ''
 		ORDER BY id ASC`,

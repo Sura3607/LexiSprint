@@ -16,13 +16,7 @@ import (
 // ErrInsufficientWords is returned when fewer than 4 words are available to start a sprint.
 var ErrInsufficientWords = errors.New("at least 4 words are required to start a sprint")
 
-const (
-	targetPoolMax          = 10
-	maxNewPerSprint        = 3
-	maxUnmasteredPerSprint = 5
-	maxRetentionPerSprint  = 2
-	retentionFallbackDays  = 7
-)
+const retentionFallbackDays = 7
 
 // WordItem is the pure domain mirror of a vocabulary word joined with its SRS state.
 type WordItem struct {
@@ -92,7 +86,7 @@ type PairMatchItem struct {
 	MeaningVI string `json:"meaning_vi"`
 }
 
-// PairMatchBoard represents a 4-pair matching board in Round 2.
+// PairMatchBoard represents a matching board (up to 4 pairs) in Round 2.
 type PairMatchBoard struct {
 	BoardIndex int             `json:"board_index"`
 	Pairs      []PairMatchItem `json:"pairs"`
@@ -141,19 +135,68 @@ type rawScenario struct {
 	Explanation string   `json:"explanation"`
 }
 
-// SelectPool chooses up to 10 words for a daily sprint using Leitner priorities,
-// retention check fallback, and backfill ordering.
+// PoolConfig holds the per-pace caps used to compose a daily sprint pool.
+type PoolConfig struct {
+	Pace             string
+	MaxNew           int
+	MaxReview        int
+	MaxRetention     int
+	EstimatedMinutes string
+}
+
+// Total is the maximum number of words in a sprint for this config.
+func (c PoolConfig) Total() int { return c.MaxNew + c.MaxReview + c.MaxRetention }
+
+// Daily pace identifiers.
+const (
+	PaceLow    = "low"
+	PaceMedium = "medium"
+	PaceHigh   = "high"
+)
+
+// IsValidPace reports whether pace is exactly low, medium or high.
+func IsValidPace(pace string) bool {
+	return pace == PaceLow || pace == PaceMedium || pace == PaceHigh
+}
+
+// NormalizePace maps unknown or empty values to the default pace (medium).
+func NormalizePace(pace string) string {
+	if IsValidPace(pace) {
+		return pace
+	}
+	return PaceMedium
+}
+
+// PoolConfigForPace returns the preset for pace (unknown -> medium).
+func PoolConfigForPace(pace string) PoolConfig {
+	switch pace {
+	case PaceLow:
+		return PoolConfig{Pace: PaceLow, MaxNew: 3, MaxReview: 5, MaxRetention: 1, EstimatedMinutes: "2–3"}
+	case PaceHigh:
+		return PoolConfig{Pace: PaceHigh, MaxNew: 8, MaxReview: 8, MaxRetention: 2, EstimatedMinutes: "6–8"}
+	default:
+		return PoolConfig{Pace: PaceMedium, MaxNew: 5, MaxReview: 6, MaxRetention: 2, EstimatedMinutes: "4–5"}
+	}
+}
+
+// SelectPool selects a sprint pool using the default (medium) pace.
 func SelectPool(all []WordItem, todayLocal string, rng *rand.Rand) (PoolSelection, error) {
+	return SelectPoolWithConfig(all, todayLocal, PoolConfigForPace(PaceMedium), rng)
+}
+
+// SelectPoolWithConfig chooses a sprint pool using Leitner priorities and the caps in cfg.
+// New words are strictly capped at cfg.MaxNew and are never used as backfill.
+func SelectPoolWithConfig(all []WordItem, todayLocal string, cfg PoolConfig, rng *rand.Rand) (PoolSelection, error) {
 	if len(all) < 4 {
 		return PoolSelection{}, ErrInsufficientWords
 	}
 	rng = ensureRNG(rng)
 
-	targetSize := min(targetPoolMax, len(all))
+	targetSize := max(0, cfg.Total())
 	sel := PoolSelection{
-		NewWords:        make([]WordItem, 0, maxNewPerSprint),
-		UnmasteredWords: make([]WordItem, 0, maxUnmasteredPerSprint),
-		RetentionWords:  make([]WordItem, 0, maxRetentionPerSprint),
+		NewWords:        make([]WordItem, 0, max(0, cfg.MaxNew)),
+		UnmasteredWords: make([]WordItem, 0, max(0, cfg.MaxReview)),
+		RetentionWords:  make([]WordItem, 0, max(0, cfg.MaxRetention)),
 	}
 	used := make(map[int64]bool, targetSize)
 
@@ -181,41 +224,39 @@ func SelectPool(all []WordItem, todayLocal string, rng *rand.Rand) (PoolSelectio
 	sortUnmastered(unmasteredNonDue)
 	rng.Shuffle(len(retentionDue), func(i, j int) { retentionDue[i], retentionDue[j] = retentionDue[j], retentionDue[i] })
 
-	// 1. New words (up to 3, oldest ingested first).
+	// 1. New words (up to MaxNew, oldest ingested first).
 	for _, w := range newCandidates {
-		if len(sel.NewWords) >= maxNewPerSprint {
+		if len(sel.NewWords) >= cfg.MaxNew {
 			break
 		}
 		sel.NewWords = append(sel.NewWords, w)
 		used[w.ID] = true
 	}
 
-	// 2. Unmastered due words (up to 5, MistakeCount DESC, NextReviewAt ASC, ID ASC).
+	// 2. Unmastered due words (MistakeCount DESC, NextReviewAt ASC, ID ASC).
 	for _, w := range unmasteredDue {
-		if len(sel.UnmasteredWords) >= maxUnmasteredPerSprint {
+		if len(sel.UnmasteredWords) >= cfg.MaxReview {
 			break
 		}
 		sel.UnmasteredWords = append(sel.UnmasteredWords, w)
 		used[w.ID] = true
 	}
 
-	// 3. Retention check (up to 2 due randomized; fallback to 1 oldest >= 7 days since LastReviewedAt).
+	// 3. Retention check (random due; fallback to 1 oldest >= 7 days since LastReviewedAt).
 	for _, w := range retentionDue {
-		if len(sel.RetentionWords) >= maxRetentionPerSprint {
+		if len(sel.RetentionWords) >= cfg.MaxRetention {
 			break
 		}
 		sel.RetentionWords = append(sel.RetentionWords, w)
 		used[w.ID] = true
 	}
-	if len(sel.RetentionWords) == 0 {
+	if len(sel.RetentionWords) == 0 && cfg.MaxRetention > 0 {
 		if fb, ok := pickRetentionFallback(masteredAll, todayLocal); ok {
 			sel.RetentionWords = append(sel.RetentionWords, fb)
 			used[fb.ID] = true
 		}
 	}
 
-	// 4. Backfill remaining slots up to targetSize:
-	// unused due unmastered -> unused new -> unused non-due unmastered -> unused mastered.
 	total := func() int {
 		return len(sel.NewWords) + len(sel.UnmasteredWords) + len(sel.RetentionWords)
 	}
@@ -232,11 +273,16 @@ func SelectPool(all []WordItem, todayLocal string, rng *rand.Rand) (PoolSelectio
 		}
 	}
 
+	// 4. Backfill free slots from due reviews only (never new words).
 	appendUnused(&sel.UnmasteredWords, unmasteredDue)
-	appendUnused(&sel.NewWords, newCandidates)
-	appendUnused(&sel.UnmasteredWords, unmasteredNonDue)
-	sortMasteredForBackfill(masteredAll)
-	appendUnused(&sel.RetentionWords, masteredAll)
+	appendUnused(&sel.RetentionWords, retentionDue)
+
+	// 5. Nothing new and nothing due: extra practice so a sprint can still run.
+	if total() == 0 {
+		appendUnused(&sel.UnmasteredWords, unmasteredNonDue)
+		sortMasteredForBackfill(masteredAll)
+		appendUnused(&sel.RetentionWords, masteredAll)
+	}
 
 	return sel, nil
 }
@@ -291,9 +337,19 @@ func AutoChunkSentence(sentence string, targetTerm string) []string {
 
 // BuildSessionPayload selects a sprint pool and generates all 4 interactive rounds.
 func BuildSessionPayload(all []WordItem, todayLocal string, rng *rand.Rand) (SessionPayload, error) {
+	return BuildSessionPayloadWithConfig(all, todayLocal, PoolConfigForPace(PaceMedium), rng)
+}
+
+// GenerateSessionWithConfig is an alias of BuildSessionPayloadWithConfig.
+func GenerateSessionWithConfig(all []WordItem, todayLocal string, cfg PoolConfig, rng *rand.Rand) (SessionPayload, error) {
+	return BuildSessionPayloadWithConfig(all, todayLocal, cfg, rng)
+}
+
+// BuildSessionPayloadWithConfig selects a pool using cfg and generates all 4 interactive rounds.
+func BuildSessionPayloadWithConfig(all []WordItem, todayLocal string, cfg PoolConfig, rng *rand.Rand) (SessionPayload, error) {
 	rng = ensureRNG(rng)
 
-	sel, err := SelectPool(all, todayLocal, rng)
+	sel, err := SelectPoolWithConfig(all, todayLocal, cfg, rng)
 	if err != nil {
 		return SessionPayload{}, err
 	}
@@ -393,20 +449,21 @@ func buildRound2FillBlank(pool, all []WordItem, rng *rand.Rand) []FillBlankQuest
 }
 
 func buildRound2PairMatch(pool []WordItem, rng *rand.Rand) []PairMatchBoard {
-	boardCount := 1
+	if len(pool) < 2 {
+		return make([]PairMatchBoard, 0)
+	}
+	// <4 words: one board with all pairs; 4..7: one board of 4; >=8: two boards of 4.
+	boardCount, perBoard := 1, min(4, len(pool))
 	if len(pool) >= 8 {
 		boardCount = 2
-	}
-	if len(pool) < 4 {
-		return make([]PairMatchBoard, 0)
 	}
 
 	candidates := shuffledCopy(pool, rng)
 	boards := make([]PairMatchBoard, 0, boardCount)
 	for b := 0; b < boardCount; b++ {
-		start := b * 4
-		pairs := make([]PairMatchItem, 0, 4)
-		for _, w := range candidates[start : start+4] {
+		start := b * perBoard
+		pairs := make([]PairMatchItem, 0, perBoard)
+		for _, w := range candidates[start : start+perBoard] {
 			pairs = append(pairs, PairMatchItem{
 				WordID:    w.ID,
 				Term:      w.Term,

@@ -100,3 +100,56 @@ func TestMultiUserIsolationAndSheetSettings(t *testing.T) {
 		t.Fatalf("expected user A to have 1 word, got %+v err=%v", sumA, err)
 	}
 }
+
+func TestUserDailyPace(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "pace.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+
+	localUser, err := store.GetUserByID(ctx, db.DefaultLocalUserID)
+	if err != nil {
+		t.Fatalf("GetUserByID(local): %v", err)
+	}
+	if localUser.DailyPace != "medium" {
+		t.Fatalf("local user default DailyPace = %q, want %q", localUser.DailyPace, "medium")
+	}
+
+	userA, err := store.UpsertGoogleUser(ctx, "sub-pace", "pace@example.com", "Pace", "")
+	if err != nil {
+		t.Fatalf("UpsertGoogleUser: %v", err)
+	}
+	if userA.DailyPace != "medium" {
+		t.Fatalf("new Google user default DailyPace = %q, want %q", userA.DailyPace, "medium")
+	}
+
+	if err := store.UpdateUserDailyPace(ctx, userA.ID, "low"); err != nil {
+		t.Fatalf("UpdateUserDailyPace(low): %v", err)
+	}
+	gotByID, err := store.GetUserByID(ctx, userA.ID)
+	if err != nil || gotByID.DailyPace != "low" {
+		t.Fatalf("GetUserByID after low update: user=%+v err=%v", gotByID, err)
+	}
+	gotBySub, err := store.GetUserByGoogleSub(ctx, "sub-pace")
+	if err != nil || gotBySub.DailyPace != "low" {
+		t.Fatalf("GetUserByGoogleSub after low update: user=%+v err=%v", gotBySub, err)
+	}
+
+	if _, err := store.UpdateUserSheetSettings(ctx, userA.ID, "https://docs.google.com/spreadsheets/d/abc123/edit", "Inbox"); err != nil {
+		t.Fatalf("UpdateUserSheetSettings: %v", err)
+	}
+	if err := store.UpdateUserDailyPace(ctx, userA.ID, "high"); err != nil {
+		t.Fatalf("UpdateUserDailyPace(high): %v", err)
+	}
+	withSheet, err := store.ListUsersWithSheetURL(ctx)
+	if err != nil || len(withSheet) != 1 || withSheet[0].DailyPace != "high" {
+		t.Fatalf("ListUsersWithSheetURL mismatch: users=%+v err=%v", withSheet, err)
+	}
+
+	if err := store.UpdateUserDailyPace(ctx, 999999, "low"); err == nil {
+		t.Fatal("expected error updating non-existent user, got nil")
+	}
+}

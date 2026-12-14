@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import '../../i18n';
-import type { StatsSummary } from '../../lib/api';
+import type { DailyPace, StatsSummary } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { APPLE_EASE, SPRING_SNAPPY } from '../../lib/motion';
 import { GlassCard } from '../../components/GlassCard';
@@ -10,6 +10,7 @@ import {
   CheckCircleIcon,
   FlameIcon,
   RefreshIcon,
+  SettingsIcon,
 } from '../../components/Icons';
 import { MasteryChart } from '../../components/MasteryChart';
 import {
@@ -19,6 +20,8 @@ import {
 import { StreakHeatmap } from '../../components/StreakHeatmap';
 
 export interface HomeViewModel {
+  pace: DailyPace;
+  estimatedMinutes?: string;
   newCount: number;
   unmasteredCount: number;
   retentionCount: number;
@@ -43,6 +46,7 @@ export interface HomeViewModel {
   onStartSprint: () => void;
   onTriggerSync: () => void;
   onInspectStage?: (box: number) => void;
+  onOpenSettings?: () => void;
 }
 
 export function HomeHeader({ localDate }: { localDate?: string }) {
@@ -282,6 +286,35 @@ export function StartSprintButton({
       </span>
       <ArrowRightIcon size={18} />
     </motion.button>
+  );
+}
+
+export function PaceBadgeButton({ vm }: { vm: HomeViewModel }) {
+  const { t } = useTranslation();
+  const paceLabel = t(`home.paceLabels.${vm.pace}`);
+
+  return (
+    <motion.button
+      type="button"
+      onClick={vm.onOpenSettings}
+      whileTap={{ scale: 0.96 }}
+      transition={SPRING_SNAPPY}
+      className="mat-ios-glass mat-ios-glass-hover inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#007AFF] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#007AFF]"
+    >
+      <SettingsIcon size={14} />
+      <span>{t('home.pacePill', { label: paceLabel })}</span>
+    </motion.button>
+  );
+}
+
+export function EstimatedTimeLabel({ vm }: { vm: HomeViewModel }) {
+  const { t } = useTranslation();
+  return (
+    <span className="text-xs font-medium text-[#64748B] tabular-nums">
+      {vm.estimatedMinutes
+        ? t('home.estimatedTimeDynamic', { minutes: vm.estimatedMinutes })
+        : t('home.estimatedTime')}
+    </span>
   );
 }
 

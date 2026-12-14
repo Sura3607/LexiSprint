@@ -382,7 +382,7 @@ func TestFullSprintAPIFlowAndResumeAndDoubleComplete(t *testing.T) {
 	if startBody.Status != "in_progress" {
 		t.Errorf("status = %q, want in_progress", startBody.Status)
 	}
-	if len(startBody.IntroWords) == 0 || len(startBody.Rounds.Round1MCQ) != 8 {
+	if len(startBody.IntroWords) != 5 || len(startBody.Rounds.Round1MCQ) != 5 {
 		t.Errorf("unexpected payload counts: intro=%d r1=%d", len(startBody.IntroWords), len(startBody.Rounds.Round1MCQ))
 	}
 	if startBody.AnsweredLogs == nil || len(startBody.AnsweredLogs) != 0 {
@@ -1167,4 +1167,134 @@ func TestSessionComplete_Before4AMAfterMissedDayPreservesMilestone(t *testing.T)
 	}
 }
 
+func TestStatsSummarySprintPlanAndSessionStartPace(t *testing.T) {
+	type sprintPlanBody struct {
+		Pace              string `json:"pace"`
+		NewLimit          int    `json:"new_limit"`
+		ReviewLimit       int    `json:"review_limit"`
+		RetentionLimit    int    `json:"retention_limit"`
+		PlannedNew        int    `json:"planned_new"`
+		PlannedUnmastered int    `json:"planned_unmastered"`
+		PlannedRetention  int    `json:"planned_retention"`
+		PlannedTotal      int    `json:"planned_total"`
+		EstimatedMinutes  string `json:"estimated_minutes"`
+	}
+	type statsWithPlan struct {
+		DueCounts  db.DueCounts   `json:"due_counts"`
+		SprintPlan sprintPlanBody `json:"sprint_plan"`
+	}
 
+	t.Run("insufficient words returns zero planned counts with configured limits", func(t *testing.T) {
+		store := openTestStore(t)
+		seedTestWords(t, store, "2026-12-10", 2)
+		router := NewRouter(Dependencies{
+			Timezone: "Asia/Ho_Chi_Minh",
+			Store:    store,
+			Now:      fixedClock(2026, 12, 10, 9),
+		})
+
+		rec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+		}
+		var body statsWithPlan
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal stats: %v", err)
+		}
+		want := sprintPlanBody{
+			Pace:              "medium",
+			NewLimit:          5,
+			ReviewLimit:       6,
+			RetentionLimit:    2,
+			PlannedNew:        0,
+			PlannedUnmastered: 0,
+			PlannedRetention:  0,
+			PlannedTotal:      0,
+			EstimatedMinutes:  "4–5",
+		}
+		if body.SprintPlan != want {
+			t.Fatalf("sprint_plan = %+v, want %+v", body.SprintPlan, want)
+		}
+	})
+
+	t.Run("day-1 10 new words sprint_plan reflects low/medium/high and session start obeys low pace", func(t *testing.T) {
+		store := openTestStore(t)
+		seedTestWords(t, store, "2026-12-10", 10)
+		router := NewRouter(Dependencies{
+			Timezone: "Asia/Ho_Chi_Minh",
+			Store:    store,
+			Now:      fixedClock(2026, 12, 10, 9),
+		})
+
+		cases := []struct {
+			pace string
+			want sprintPlanBody
+		}{
+			{
+				pace: "low",
+				want: sprintPlanBody{
+					Pace: "low", NewLimit: 3, ReviewLimit: 5, RetentionLimit: 1,
+					PlannedNew: 3, PlannedTotal: 3, EstimatedMinutes: "2–3",
+				},
+			},
+			{
+				pace: "medium",
+				want: sprintPlanBody{
+					Pace: "medium", NewLimit: 5, ReviewLimit: 6, RetentionLimit: 2,
+					PlannedNew: 5, PlannedTotal: 5, EstimatedMinutes: "4–5",
+				},
+			},
+			{
+				pace: "high",
+				want: sprintPlanBody{
+					Pace: "high", NewLimit: 8, ReviewLimit: 8, RetentionLimit: 2,
+					PlannedNew: 8, PlannedTotal: 8, EstimatedMinutes: "6–8",
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			putRec := doJSONRequest(t, router, http.MethodPut, "/api/settings", map[string]any{"daily_pace": tc.pace}, nil)
+			if putRec.Code != http.StatusOK {
+				t.Fatalf("PUT settings pace=%s status=%d body=%s", tc.pace, putRec.Code, putRec.Body.String())
+			}
+
+			statsRec := doJSONRequest(t, router, http.MethodGet, "/api/stats/summary", nil, nil)
+			if statsRec.Code != http.StatusOK {
+				t.Fatalf("GET stats pace=%s status=%d body=%s", tc.pace, statsRec.Code, statsRec.Body.String())
+			}
+			var body statsWithPlan
+			if err := json.Unmarshal(statsRec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("unmarshal stats: %v", err)
+			}
+			if body.DueCounts.New != 10 || body.DueCounts.TotalWords != 10 {
+				t.Fatalf("due_counts changed unexpectedly: %+v", body.DueCounts)
+			}
+			if body.SprintPlan != tc.want {
+				t.Fatalf("pace=%s sprint_plan = %+v, want %+v", tc.pace, body.SprintPlan, tc.want)
+			}
+		}
+
+		// Set pace back to low and verify POST /api/session/start yields exactly 3 intro words.
+		putLow := doJSONRequest(t, router, http.MethodPut, "/api/settings", map[string]any{"daily_pace": "low"}, nil)
+		if putLow.Code != http.StatusOK {
+			t.Fatalf("PUT low status=%d", putLow.Code)
+		}
+		startRec := doJSONRequest(t, router, http.MethodPost, "/api/session/start", map[string]any{"resume": false}, nil)
+		if startRec.Code != http.StatusOK {
+			t.Fatalf("POST /api/session/start status=%d body=%s", startRec.Code, startRec.Body.String())
+		}
+		var startBody struct {
+			IntroWords []any `json:"intro_words"`
+			Rounds     struct {
+				Round1MCQ []any `json:"round1_mcq"`
+			} `json:"rounds"`
+		}
+		if err := json.Unmarshal(startRec.Body.Bytes(), &startBody); err != nil {
+			t.Fatalf("unmarshal start: %v", err)
+		}
+		if len(startBody.IntroWords) != 3 || len(startBody.Rounds.Round1MCQ) != 3 {
+			t.Fatalf("low pace session start got intro=%d r1=%d, want 3 and 3", len(startBody.IntroWords), len(startBody.Rounds.Round1MCQ))
+		}
+	})
+}
